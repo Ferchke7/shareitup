@@ -1,0 +1,12 @@
+.env
+.env.local
+.env.*.local
+web/node_modules
+web/dist
+*.tsbuildinfo
+docs/*.docx
+*.exe
+*.log
+*.tar.gz
+.DS_Store
+Thumbs.db

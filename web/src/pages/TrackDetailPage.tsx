@@ -1,0 +1,2440 @@
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  Plus,
+  UserPlus,
+  CheckCircle2,
+  CircleDot,
+  Lock,
+  Calendar,
+  Clock,
+  Flag,
+  RefreshCw,
+  FileText,
+  History,
+  Download,
+  ArrowLeft,
+  Users,
+  Briefcase,
+  FolderOpen,
+  Check,
+  Loader2,
+  Pencil,
+  SlidersHorizontal,
+  Trash2,
+  Shield,
+  CalendarClock,
+  Activity,
+} from 'lucide-react'
+import { api, BundleStep, CalendarSettings, Note, ScheduleResult, TrackEvent, TrackItem, TrackSnapshot } from '../lib/api'
+import { useI18n } from '../i18n'
+import { Avatar, Badge, Modal, ProgressBar, ProgressRing } from '../components/UI'
+import { OutlineEditor } from '../components/OutlineEditor'
+
+type Tab = 'items' | 'docs' | 'schedule' | 'pace' | 'participants' | 'history'
+
+const TASK_STATUSES = [
+  { value: 'todo', label: 'Todo', tone: 'neutral' as const },
+  { value: 'in_progress', label: 'In Progress', tone: 'accent' as const },
+  { value: 'in_review', label: 'In Review', tone: 'purple' as const },
+  { value: 'done', label: 'Done', tone: 'success' as const },
+]
+
+function addDaysISO(base: string, days: number): string {
+  const d = base ? new Date(base + 'T00:00:00Z') : new Date()
+  if (Number.isNaN(d.getTime())) return ''
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+const WEEK_DAYS: { key: string; label: string }[] = [
+  { key: 'mon', label: 'Пн' },
+  { key: 'tue', label: 'Вт' },
+  { key: 'wed', label: 'Ср' },
+  { key: 'thu', label: 'Чт' },
+  { key: 'fri', label: 'Пт' },
+  { key: 'sat', label: 'Сб' },
+  { key: 'sun', label: 'Вс' },
+]
+
+export function TrackDetailPage({
+  trackId,
+  teamId,
+  currentUserId,
+  userName,
+  initialItemId,
+  initialNoteId,
+  refreshSignal,
+  onBack,
+}: {
+  trackId: string
+  teamId: string
+  currentUserId?: string
+  userName?: string
+  initialItemId?: string
+  initialNoteId?: string
+  refreshSignal?: number
+  onBack: () => void
+}) {
+  const { t } = useI18n()
+  const [tab, setTab] = useState<Tab>('items')
+  const [modeFilter, setModeFilter] = useState<'all' | 'shared_progress' | 'assigned_task'>('all')
+  const [docFilter, setDocFilter] = useState<'all' | 'items' | 'track'>('all')
+  const [eventCatFilter, setEventCatFilter] = useState<string>('all')
+  const [eventActorFilter, setEventActorFilter] = useState<string>('all')
+
+  const [snap, setSnap] = useState<TrackSnapshot | null>(null)
+  const [sched, setSched] = useState<ScheduleResult | null>(null)
+  const [trackDocs, setTrackDocs] = useState<Note[]>([])
+  const [calendar, setCalendar] = useState<CalendarSettings | null>(null)
+
+  // Drill-down views: Subject Workspace OR Full Outline Note Editor
+  const [openSubjectId, setOpenSubjectId] = useState<string | null>(null)
+  const [openNote, setOpenNote] = useState<Note | null>(null)
+  const [quickPct, setQuickPct] = useState<number | null>(null)
+  const [quickSaveState, setQuickSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const quickSaveTimerRef = useRef<number | null>(null)
+
+  // Modals
+  const [editItem, setEditItem] = useState<TrackItem | null>(null)
+  const [editPlanItem, setEditPlanItem] = useState<TrackItem | null>(null)
+  const [showEditTrack, setShowEditTrack] = useState(false)
+  const [showMyPlan, setShowMyPlan] = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
+  const [showInvite, setShowInvite] = useState(false)
+  const [showNewDoc, setShowNewDoc] = useState<{ itemId?: string; itemTitle?: string } | null>(null)
+
+  // Edit Track / Deadline form
+  const [trTitleEdit, setTrTitleEdit] = useState('')
+  const [trDescEdit, setTrDescEdit] = useState('')
+  const [trDueEdit, setTrDueEdit] = useState('')
+  const [trKindEdit, setTrKindEdit] = useState<'together' | 'individual' | 'tasks'>('together')
+  const [trUnitEdit, setTrUnitEdit] = useState<'hours' | 'pages' | 'lectures' | 'problems'>('pages')
+
+  // Edit Item Plan form
+  const [ipTitle, setIpTitle] = useState('')
+  const [ipGroup, setIpGroup] = useState('')
+  const [ipUnits, setIpUnits] = useState('2')
+  const [ipHours, setIpHours] = useState('2')
+  const [ipPriority, setIpPriority] = useState(2)
+  const [ipStart, setIpStart] = useState('')
+  const [ipDue, setIpDue] = useState('')
+  const [ipDep, setIpDep] = useState('')
+
+  // Flexible Personal Plan (Calendar) form
+  const [calDraft, setCalDraft] = useState<CalendarSettings | null>(null)
+  const [dayOffDate, setDayOffDate] = useState('')
+  const [dayOffHours, setDayOffHours] = useState('0')
+  const [dayOffReason, setDayOffReason] = useState('')
+  const [planSaving, setPlanSaving] = useState(false)
+
+  // Add item form
+  const [newTitle, setNewTitle] = useState('')
+  const [newDesc, setNewDesc] = useState('')
+  const [newGroup, setNewGroup] = useState('1. Fundamentals')
+  const [newMode, setNewMode] = useState<'shared_progress' | 'assigned_task'>('shared_progress')
+  const [newAssigneeId, setNewAssigneeId] = useState('')
+  const [newPriority, setNewPriority] = useState(2)
+  const [newUnits, setNewUnits] = useState('3')
+  const [newHours, setNewHours] = useState('3')
+  const [newStart, setNewStart] = useState('')
+  const [newDue, setNewDue] = useState('')
+  const [newDep, setNewDep] = useState('')
+
+  // Update progress form
+  const [pct, setPct] = useState(0)
+  const [actualHrs, setActualHrs] = useState('')
+  const [comment, setComment] = useState('')
+  const [bundle, setBundle] = useState<BundleStep[]>([])
+  const [attachedNoteId, setAttachedNoteId] = useState('')
+
+  // New Doc form
+  const [docTitle, setDocTitle] = useState('')
+  const [docVis, setDocVis] = useState<'track' | 'team' | 'private'>('track')
+
+  // Invite form
+  const [invEmail, setInvEmail] = useState('')
+  const [invRole, setInvRole] = useState<'admin' | 'editor' | 'guest'>('editor')
+  const [invMsg, setInvMsg] = useState('')
+
+  const load = async () => {
+    const [s, sc, docs, cal] = await Promise.all([
+      api.trackSnapshot(trackId),
+      api.schedule(trackId).catch(() => null),
+      api.notes('', { trackId }).catch(() => []),
+      api.calendar().catch(() => null),
+    ])
+    setSnap(s)
+    setSched(sc)
+    setTrackDocs(docs)
+    if (cal) setCalendar(cal)
+    if (s.track.kind === 'tasks') setNewMode('assigned_task')
+  }
+
+  useEffect(() => {
+    setOpenSubjectId(initialItemId || null)
+    setOpenNote(null)
+    setQuickPct(null)
+    load()
+    if (initialNoteId) {
+      api.getNote(initialNoteId).then(setOpenNote).catch(() => {})
+    }
+  }, [trackId, initialItemId, initialNoteId])
+
+  useEffect(() => {
+    if (refreshSignal && refreshSignal > 0) {
+      load()
+    }
+  }, [refreshSignal])
+
+  useEffect(() => {
+    setQuickPct(null)
+    setQuickSaveState('idle')
+    if (quickSaveTimerRef.current) {
+      window.clearTimeout(quickSaveTimerRef.current)
+      quickSaveTimerRef.current = null
+    }
+  }, [openSubjectId])
+
+  if (!snap) return <div className="p-8 text-sm text-[var(--text-tertiary)]">Loading…</div>
+
+  const myRole = snap.my_role || (snap.track.owner_id === currentUserId ? 'owner' : 'editor')
+  const isAdmin = myRole === 'owner' || myRole === 'admin'
+  const isGuest = myRole === 'guest' || myRole === 'observer'
+  const canEdit = !isGuest
+
+  const roleLabel = (r: string) => {
+    if (r === 'owner') return t('roleOwner')
+    if (r === 'admin') return t('roleAdmin')
+    if (r === 'guest' || r === 'observer') return t('roleGuest')
+    return t('roleEditor')
+  }
+
+  const schedByItem = Object.fromEntries((sched?.items || []).map((x) => [x.item_id, x]))
+  const unitLabel = snap.track.planning_unit || 'hours'
+  const openSubject = openSubjectId ? snap.items.find((i) => i.id === openSubjectId) || null : null
+
+  const openEditTrackModal = () => {
+    setTrTitleEdit(snap.track.title)
+    setTrDescEdit(snap.track.description || '')
+    setTrDueEdit(snap.track.due_date || '')
+    setTrKindEdit(snap.track.kind)
+    setTrUnitEdit(snap.track.planning_unit)
+    setShowEditTrack(true)
+  }
+
+  const saveTrackPlan = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await api.updateTrack(trackId, {
+      title: trTitleEdit,
+      description: trDescEdit,
+      due_date: trDueEdit,
+      kind: trKindEdit,
+      planning_unit: trUnitEdit,
+    })
+    setShowEditTrack(false)
+    await load()
+  }
+
+  const openItemPlanModal = (it: TrackItem) => {
+    setEditPlanItem(it)
+    setIpTitle(it.title)
+    setIpGroup(it.group_name)
+    setIpUnits(String(it.unit_size || 2))
+    setIpHours(String(it.norm_hours || 2))
+    setIpPriority(it.priority || 2)
+    setIpStart(it.planned_start || '')
+    setIpDue(it.due_date || '')
+    setIpDep(it.depends_on?.[0] || '')
+  }
+
+  const saveItemPlan = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editPlanItem) return
+    await api.patchItem(trackId, editPlanItem.id, {
+      title: ipTitle,
+      group_name: ipGroup,
+      unit_size: parseFloat(ipUnits) || 1,
+      norm_hours: parseFloat(ipHours) || 1,
+      priority: ipPriority,
+      planned_start: ipStart,
+      due_date: ipDue,
+      depends_on: ipDep ? [ipDep] : [],
+    })
+    setEditPlanItem(null)
+    await load()
+  }
+
+  const handleDeleteItem = async (itemId: string) => {
+    if (!window.confirm('Удалить эту тему / задачу из трека?')) return
+    await api.deleteItem(trackId, itemId)
+    setEditPlanItem(null)
+    if (openSubjectId === itemId) setOpenSubjectId(null)
+    await load()
+  }
+
+  const openMyPlanModal = () => {
+    const base: CalendarSettings = calendar
+      ? {
+          ...calendar,
+          weekly_hours: { ...calendar.weekly_hours },
+          days_off: [...(calendar.days_off || [])],
+        }
+      : {
+          weekly_hours: { mon: 2, tue: 2, wed: 2, thu: 2, fri: 2, sat: 4, sun: 0 },
+          wip_limit: 2,
+          safety_buffer_pct: 15,
+          pace_factor: 1.0,
+          auto_replan: true,
+          days_off: [],
+        }
+    setCalDraft(base)
+    setTrDueEdit(snap.track.due_date || sched?.due_date || '')
+    setDayOffDate('')
+    setDayOffHours('0')
+    setDayOffReason('')
+    setShowMyPlan(true)
+  }
+
+  const saveMyPlan = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!calDraft) return
+    setPlanSaving(true)
+    try {
+      const saved = await api.saveCalendar(calDraft)
+      setCalendar(saved)
+      if (canEdit && trDueEdit !== (snap.track.due_date || '')) {
+        await api.updateTrack(trackId, { due_date: trDueEdit })
+      }
+      setShowMyPlan(false)
+      await load()
+    } finally {
+      setPlanSaving(false)
+    }
+  }
+
+  const applyQuickFix = async (qf: { kind: string; label: string; value: string }) => {
+    if (qf.kind === 'extend_deadline' && canEdit && qf.value) {
+      await api.updateTrack(trackId, { due_date: qf.value })
+      await load()
+      return
+    }
+    if (qf.kind === 'add_hours' && calendar) {
+      const extra = parseFloat(qf.value) || 2
+      const perWeekday = Math.round((extra / 5) * 2) / 2 || 0.5
+      const next: CalendarSettings = {
+        ...calendar,
+        weekly_hours: {
+          ...calendar.weekly_hours,
+          mon: (calendar.weekly_hours.mon || 0) + perWeekday,
+          tue: (calendar.weekly_hours.tue || 0) + perWeekday,
+          wed: (calendar.weekly_hours.wed || 0) + perWeekday,
+          thu: (calendar.weekly_hours.thu || 0) + perWeekday,
+          fri: (calendar.weekly_hours.fri || 0) + perWeekday,
+        },
+      }
+      await api.saveCalendar(next)
+      await load()
+      return
+    }
+    openMyPlanModal()
+  }
+
+  const handleChangeParticipantRole = async (userId: string, role: string) => {
+    await api.updateParticipantRole(trackId, userId, role)
+    await load()
+  }
+
+  const handleRemoveParticipant = async (userId: string, name: string) => {
+    if (!window.confirm(`Удалить ${name} из трека?`)) return
+    await api.removeParticipant(trackId, userId)
+    await load()
+  }
+
+  const openNoteById = async (id: string) => {
+    const full = await api.getNote(id)
+    setOpenNote(full)
+  }
+
+  const openProgress = (it: TrackItem) => {
+    setEditItem(it)
+    setPct(it.my_percent)
+    setActualHrs('')
+    setComment('')
+    setBundle(it.study_bundle?.length ? it.study_bundle.map((b) => ({ ...b })) : [])
+    const firstItemDoc = trackDocs.find((d) => d.item_id === it.id)
+    setAttachedNoteId(firstItemDoc?.id || '')
+  }
+
+  const toggleBundleStep = (idx: number) => {
+    const next = bundle.map((b, i) => (i === idx ? { ...b, done: !b.done } : b))
+    setBundle(next)
+    const sum = next.reduce((acc, b) => acc + (b.done ? b.weight : 0), 0)
+    setPct(Math.min(100, sum))
+  }
+
+  const saveProgress = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editItem) return
+    const docObj = trackDocs.find((d) => d.id === attachedNoteId)
+    await api.updateProgress(trackId, editItem.id, {
+      percent: pct,
+      actual_hours: parseFloat(actualHrs) || 0,
+      comment,
+      note_id: docObj?.id || '',
+      note_title: docObj?.title || '',
+      revision_num: docObj?.latest_rev_num || 0,
+      study_bundle: bundle,
+    })
+    setEditItem(null)
+    await load()
+  }
+
+  const addItem = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const assignee = snap.participants.find((p) => p.user_id === newAssigneeId)
+    await api.createItem(trackId, {
+      title: newTitle,
+      description: newDesc,
+      group_name: newGroup,
+      item_mode: newMode,
+      assignee_id: assignee?.user_id || '',
+      assignee_name: assignee?.user_name || '',
+      priority: newPriority,
+      unit_size: parseFloat(newUnits) || 2,
+      norm_hours: parseFloat(newHours) || 2,
+      planned_start: newStart,
+      due_date: newDue,
+      depends_on: newDep ? [newDep] : [],
+    })
+    setNewTitle('')
+    setNewDesc('')
+    setNewDep('')
+    setNewStart('')
+    setNewDue('')
+    setNewAssigneeId('')
+    setShowAdd(false)
+    await load()
+  }
+
+  const createProjectDoc = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const targetItemId = showNewDoc?.itemId || ''
+    const targetItemTitle = showNewDoc?.itemTitle || ''
+    const created = await api.createNote({
+      team_id: snap.track.team_id || teamId,
+      track_id: trackId,
+      item_id: targetItemId,
+      item_title: targetItemTitle,
+      collection: snap.track.title,
+      title: docTitle,
+      visibility: docVis,
+      markdown: `## Notes: ${docTitle}\n\n${targetItemTitle ? `Related subject: **${targetItemTitle}**\n\n` : ''}- [ ] Summary & key takeaways\n- [ ] Examples / code snippets\n- [ ] Questions for the team\n`,
+      commit_message: targetItemTitle ? `Created doc for "${targetItemTitle}"` : `Created track doc`,
+    })
+    setDocTitle('')
+    setShowNewDoc(null)
+    await load()
+    setOpenNote(created)
+  }
+
+  const handleAssign = async (itemId: string, userId: string) => {
+    const p = snap.participants.find((x) => x.user_id === userId)
+    const nextStatus = p ? 'in_progress' : 'todo'
+    setSnap((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((it) =>
+              it.id === itemId
+                ? { ...it, assignee_id: p?.user_id || '', assignee_name: p?.user_name || '', task_status: nextStatus }
+                : it
+            ),
+          }
+        : prev
+    )
+    await api.patchItem(trackId, itemId, {
+      assignee_id: p?.user_id || '',
+      assignee_name: p?.user_name || '',
+      task_status: nextStatus,
+    })
+  }
+
+  const handleStatus = async (itemId: string, status: string) => {
+    setSnap((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((it) => (it.id === itemId ? { ...it, task_status: status } : it)),
+          }
+        : prev
+    )
+    await api.patchItem(trackId, itemId, { task_status: status })
+  }
+
+  const handleClaim = async (itemId: string) => {
+    setSnap((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((it) =>
+              it.id === itemId
+                ? { ...it, assignee_id: currentUserId || it.assignee_id, assignee_name: userName || 'Me', task_status: 'in_progress' }
+                : it
+            ),
+          }
+        : prev
+    )
+    await api.claimTask(trackId, itemId, 'in_progress')
+  }
+
+  const instantSaveSubjectProgress = async (it: TrackItem, nextPct: number, nextBundle?: BundleStep[], msg?: string) => {
+    // Optimistic 0ms UI update — user feels zero lag while DB + APS sync quietly in background
+    setSnap((prev) => {
+      if (!prev) return prev
+      const nextItems = prev.items.map((x) =>
+        x.id === it.id
+          ? {
+              ...x,
+              my_percent: nextPct,
+              study_bundle: nextBundle ?? x.study_bundle,
+              team_percents: currentUserId ? { ...x.team_percents, [currentUserId]: nextPct } : x.team_percents,
+            }
+          : x
+      )
+      const avg = nextItems.length ? Math.round(nextItems.reduce((a, b) => a + b.my_percent, 0) / nextItems.length) : 0
+      return { ...prev, track: { ...prev.track, my_progress: avg }, items: nextItems }
+    })
+    setQuickSaveState('saving')
+    try {
+      await api.updateProgress(trackId, it.id, {
+        percent: nextPct,
+        comment: msg || '',
+        study_bundle: nextBundle ?? it.study_bundle,
+      })
+      // Only refresh schedule quietly instead of reloading all 4 endpoints!
+      api.schedule(trackId).then(setSched).catch(() => {})
+      setQuickPct(null)
+      setQuickSaveState('saved')
+      window.setTimeout(() => setQuickSaveState('idle'), 1600)
+    } catch {
+      setQuickSaveState('idle')
+      void load()
+    }
+  }
+
+  const handleInstantBundleToggle = (it: TrackItem, idx: number) => {
+    const nextBundle = (it.study_bundle || []).map((b, i) => (i === idx ? { ...b, done: !b.done } : b))
+    const sum = Math.min(100, nextBundle.reduce((acc, b) => acc + (b.done ? b.weight : 0), 0))
+    const toggled = nextBundle[idx]
+    setQuickPct(sum)
+    void instantSaveSubjectProgress(
+      it,
+      sum,
+      nextBundle,
+      `${toggled.done ? 'Completed' : 'Unchecked'}: ${toggled.label}`
+    )
+  }
+
+  const handleInstantSliderChange = (it: TrackItem, val: number) => {
+    setQuickPct(val)
+    setQuickSaveState('saving')
+    if (quickSaveTimerRef.current) window.clearTimeout(quickSaveTimerRef.current)
+    quickSaveTimerRef.current = window.setTimeout(() => {
+      void instantSaveSubjectProgress(it, val)
+    }, 800)
+  }
+
+  const sendInvite = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await api.inviteToTrack(trackId, invEmail, invMsg, invRole)
+    setInvEmail('')
+    setInvMsg('')
+    setInvRole('editor')
+    setShowInvite(false)
+    await load()
+  }
+
+  // FULL OUTLINE EDITOR VIEW (when editing a document inside this track or subject)
+  if (openNote) {
+    const linkedIt = openNote.item_id ? snap.items.find((i) => i.id === openNote.item_id) : openSubject
+    return (
+      <OutlineEditor
+        note={openNote}
+        currentUserName={userName}
+        readOnly={isGuest}
+        breadcrumb={linkedIt ? `${snap.track.title} / ${linkedIt.title}` : `${snap.track.title} / ${t('notes')}`}
+        onBack={() => {
+          setOpenNote(null)
+          load()
+        }}
+        onOpenNote={(id) => openNoteById(id)}
+        onSaved={(updated) => {
+          setOpenNote(updated)
+          setTrackDocs((prev) => prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d)))
+        }}
+        linkedItemProgress={
+          linkedIt
+            ? {
+                trackId,
+                itemId: linkedIt.id,
+                itemTitle: linkedIt.title,
+                currentPercent: linkedIt.my_percent,
+                onProgressUpdated: () => load(),
+              }
+            : undefined
+        }
+      />
+    )
+  }
+
+  // SUBJECT / ITEM WORKSPACE VIEW (drill-down into a specific Subject or Jira Task!)
+  if (openSubject) {
+    const subDocs = trackDocs.filter((d) => d.item_id === openSubject.id)
+    const isTask = openSubject.item_mode === 'assigned_task'
+    return (
+      <div className="flex flex-col h-full">
+        <div className="h-12 md:h-[52px] px-4 md:px-6 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 text-sm min-w-0">
+            <button onClick={() => setOpenSubjectId(null)} className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0">
+              <ArrowLeft size={15} /> {snap.track.title}
+            </button>
+            <span className="text-[var(--text-tertiary)]">/</span>
+            <span className="font-medium truncate">{openSubject.title}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {canEdit ? (
+              <>
+                <button
+                  onClick={() => {
+                    const target = openSubject
+                    setOpenSubjectId(null)
+                    openItemPlanModal(target)
+                  }}
+                  className="h-8 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1 hover:bg-[var(--bg-hover)]"
+                >
+                  <CalendarClock size={13} /> <span className="hidden sm:inline">{t('editItemPlan')}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    const target = openSubject
+                    setOpenSubjectId(null)
+                    openProgress(target)
+                  }}
+                  className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium hover:bg-[var(--bg-hover)]"
+                >
+                  {t('update')} ({openSubject.my_percent}%)
+                </button>
+                <button
+                  onClick={() => setShowNewDoc({ itemId: openSubject.id, itemTitle: openSubject.title })}
+                  className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Plus size={14} /> {t('newDocHere')}
+                </button>
+              </>
+            ) : (
+              <Badge tone="warning">
+                <Lock size={11} className="mr-1" /> {t('guestReadOnly')}
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 md:p-8">
+          <div className="max-w-5xl mx-auto grid lg:grid-cols-[1fr_320px] gap-6 items-start">
+            {/* Left: Subject details + Documents inside this subject */}
+            <div className="space-y-5">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge tone={isTask ? 'purple' : 'accent'}>
+                    {isTask ? t('modeTask') : t('modeShared')}
+                  </Badge>
+                  <Badge tone="neutral">{openSubject.group_name}</Badge>
+                  <Badge tone="neutral">{openSubject.unit_size} {unitLabel} (~{openSubject.norm_hours}h)</Badge>
+                </div>
+                <h1 className="text-2xl font-bold">{openSubject.title}</h1>
+                {openSubject.description && <p className="text-sm text-[var(--text-secondary)]">{openSubject.description}</p>}
+              </div>
+
+              {/* Jira Controls when Assigned Task */}
+              {isTask && (
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-[var(--text-tertiary)] font-medium">Status:</span>
+                    <select
+                      value={openSubject.task_status || 'todo'}
+                      onChange={(e) => handleStatus(openSubject.id, e.target.value)}
+                      className="h-8 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-medium"
+                    >
+                      {TASK_STATUSES.map((s) => (
+                        <option key={s.value} value={s.value}>{s.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-[var(--text-tertiary)] font-medium">{t('assignee')}:</span>
+                    <select
+                      value={openSubject.assignee_id || ''}
+                      onChange={(e) => handleAssign(openSubject.id, e.target.value)}
+                      className="h-8 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-medium"
+                    >
+                      <option value="">{t('unassigned')}</option>
+                      {snap.participants.map((p) => (
+                        <option key={p.user_id} value={p.user_id}>{p.user_name}</option>
+                      ))}
+                    </select>
+                    {!openSubject.assignee_id && (
+                      <button
+                        onClick={() => handleClaim(openSubject.id)}
+                        className="h-8 px-3 rounded-md bg-[var(--purple)] text-white text-xs font-medium"
+                      >
+                        {t('claimTask')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Documents inside this Subject */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-semibold flex items-center gap-2">
+                    <FolderOpen size={17} className="text-[var(--accent)]" /> {t('subjectDocs')} ({subDocs.length})
+                  </h2>
+                  <button
+                    onClick={() => setShowNewDoc({ itemId: openSubject.id, itemTitle: openSubject.title })}
+                    className="text-xs font-medium text-[var(--accent)] hover:underline inline-flex items-center gap-1"
+                  >
+                    <Plus size={13} /> {t('newDocHere')}
+                  </button>
+                </div>
+
+                {subDocs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-sidebar)] p-8 text-center space-y-3">
+                    <p className="text-sm text-[var(--text-secondary)]">
+                      No documents yet in “{openSubject.title}”. Create a Markdown doc to study, write solutions, and track Git diffs with your team.
+                    </p>
+                    <button
+                      onClick={() => setShowNewDoc({ itemId: openSubject.id, itemTitle: openSubject.title })}
+                      className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                    >
+                      <Plus size={14} /> {t('newDocHere')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] divide-y divide-[var(--border-default)]">
+                    {subDocs.map((d) => (
+                      <button
+                        key={d.id}
+                        onClick={() => openNoteById(d.id)}
+                        className="w-full p-4 flex items-center justify-between gap-3 hover:bg-[var(--bg-subtle)] text-left"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <FileText size={17} className="text-[var(--accent)] mt-0.5 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold truncate">{d.title}</div>
+                            <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)] mt-0.5 flex-wrap">
+                              <Avatar name={d.author_name} size={16} />
+                              <span>{d.author_name}</span>
+                              {d.last_commit_msg && <span className="truncate max-w-[260px]">· “{d.last_commit_msg}”</span>}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-mono">
+                            <span className="text-[var(--success)]">+{d.last_added}</span>{' '}
+                            <span className="text-[var(--danger)]">-{d.last_removed}</span>
+                          </span>
+                          <Badge tone="neutral">rev #{d.latest_rev_num || 1}</Badge>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right: Individual 0-100% progress & Team progress on this Subject */}
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold">My progress</span>
+                    {quickSaveState === 'saving' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-tertiary)]">
+                        <Loader2 size={11} className="animate-spin text-[var(--accent)]" /> {t('saving')}
+                      </span>
+                    )}
+                    {quickSaveState === 'saved' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--success)] font-medium">
+                        <Check size={11} /> {t('saved')}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-lg font-bold text-[var(--accent)]">{quickPct ?? openSubject.my_percent}%</span>
+                </div>
+                <ProgressBar
+                  percent={quickPct ?? openSubject.my_percent}
+                  color={(quickPct ?? openSubject.my_percent) === 100 ? 'var(--success)' : 'var(--accent)'}
+                  height={8}
+                />
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  disabled={!canEdit}
+                  value={quickPct ?? openSubject.my_percent}
+                  onChange={(e) => canEdit && handleInstantSliderChange(openSubject, Number(e.target.value))}
+                  className="w-full accent-[var(--accent)] cursor-pointer disabled:opacity-50"
+                />
+                {(openSubject.study_bundle || []).length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {(openSubject.study_bundle || []).map((st, idx) => (
+                      <label
+                        key={idx}
+                        className={`flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] p-1.5 -mx-1.5 rounded-md ${canEdit ? 'hover:bg-[var(--bg-subtle)] cursor-pointer' : 'opacity-80'}`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            disabled={!canEdit}
+                            checked={st.done}
+                            onChange={() => canEdit && handleInstantBundleToggle(openSubject, idx)}
+                            className="accent-[var(--accent)]"
+                          />
+                          <span className={st.done ? 'line-through text-[var(--text-tertiary)] truncate' : 'truncate'}>
+                            {st.label}
+                          </span>
+                        </span>
+                        <span className="text-[var(--text-tertiary)] shrink-0">{st.weight}%</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {canEdit && (
+                  <button
+                    onClick={() => {
+                      const target = openSubject
+                      setOpenSubjectId(null)
+                      openProgress(target)
+                    }}
+                    className="w-full h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+                  >
+                    {t('updateProgress')} (+ note / hours)
+                  </button>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+                <h3 className="text-xs font-semibold uppercase text-[var(--text-tertiary)]">
+                  Team progress on this subject
+                </h3>
+                {snap.participants.map((p) => {
+                  const v = openSubject.team_percents[p.user_id] ?? 0
+                  return (
+                    <div key={p.user_id} className="flex items-center gap-2.5 text-xs">
+                      <Avatar name={p.user_name} size={22} />
+                      <span className="w-24 truncate font-medium">{p.user_name}</span>
+                      <div className="flex-1">
+                        <ProgressBar percent={v} color={v === 100 ? 'var(--success)' : 'var(--accent)'} />
+                      </div>
+                      <span className="w-8 text-right font-semibold">{v}%</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Modals rendered at bottom */}
+        {showNewDoc && (
+          <Modal title={t('newDocHere')} subtitle={showNewDoc.itemTitle || snap.track.title} onClose={() => setShowNewDoc(null)}>
+            <form onSubmit={createProjectDoc} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
+                <input required value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="Notes & key takeaways" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Visibility</label>
+                <select value={docVis} onChange={(e) => setDocVis(e.target.value as 'track' | 'team' | 'private')} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
+                  <option value="track">Shared with Track</option>
+                  <option value="team">Shared with Whole Team</option>
+                  <option value="private">Private (only me)</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowNewDoc(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
+                <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+              </div>
+            </form>
+          </Modal>
+        )}
+      </div>
+    )
+  }
+
+  const filteredItems = snap.items.filter((it) => modeFilter === 'all' || it.item_mode === modeFilter)
+  const filteredDocs = trackDocs.filter((d) =>
+    docFilter === 'all' ? true : docFilter === 'items' ? !!d.item_id : !d.item_id
+  )
+  const trackEvents: TrackEvent[] = snap.events && snap.events.length > 0
+    ? snap.events
+    : snap.history.map((h) => ({
+        id: h.id,
+        track_id: h.track_id,
+        actor_id: h.user_id,
+        actor_name: h.user_name,
+        category: 'progress',
+        action: 'progress_updated',
+        target_id: h.item_id,
+        target_title: h.item_title,
+        details: `${h.from_percent}% → ${h.to_percent}%${h.actual_hours > 0 ? ` · ${h.actual_hours}h` : ''}${h.comment ? ` · ${h.comment}` : ''}`,
+        created_at: h.created_at,
+      }))
+  const filteredEvents = trackEvents.filter((ev) => {
+    const catOk = eventCatFilter === 'all' || ev.category === eventCatFilter
+    const actOk = eventActorFilter === 'all' || ev.actor_id === eventActorFilter || ev.actor_name === eventActorFilter
+    return catOk && actOk
+  })
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Top Bar */}
+      <div className="h-12 md:h-[52px] px-4 md:px-6 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 text-sm min-w-0">
+          <button onClick={onBack} className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0">
+            {t('tracks')}
+          </button>
+          <span className="text-[var(--text-tertiary)] shrink-0">/</span>
+          <span className="font-medium truncate">{snap.track.title}</span>
+        </div>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <span className="hidden md:inline-flex">
+            <Badge tone={isAdmin ? 'purple' : isGuest ? 'warning' : 'neutral'}>
+              <Shield size={11} className="mr-1" /> {roleLabel(myRole)}
+            </Badge>
+          </span>
+          <span className="hidden sm:inline-flex"><Badge tone="neutral">Unit: {unitLabel}</Badge></span>
+          {canEdit && (
+            <>
+              <button
+                onClick={openEditTrackModal}
+                title={t('editPlan')}
+                className="h-8 px-2.5 sm:px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+              >
+                <CalendarClock size={14} className="text-[var(--accent)]" />
+                <span className="hidden md:inline">{t('editPlan')}</span>
+              </button>
+              <button
+                onClick={() => setShowInvite(true)}
+                className="h-8 px-2.5 sm:px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+              >
+                <UserPlus size={14} /> <span className="hidden sm:inline">{t('invite')}</span>
+              </button>
+              <button
+                onClick={() => setShowAdd(true)}
+                className="h-8 px-2.5 sm:px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Plus size={14} /> <span className="hidden sm:inline">{t('addItem')}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Track Header + Tabs */}
+      <div className="px-4 md:px-8 pt-4 md:pt-5 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 md:pb-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg md:text-2xl font-semibold truncate">{snap.track.title}</h1>
+              <Badge tone={snap.track.kind === 'tasks' ? 'purple' : snap.track.kind === 'individual' ? 'success' : 'accent'}>
+                {t(snap.track.kind)}
+              </Badge>
+              {sched && (
+                <Badge tone={sched.is_overloaded ? 'warning' : 'success'}>
+                  {sched.is_overloaded ? `${t('scheduleTight')} · ${sched.load_percent}%` : `${t('scheduleHealthy')} · ${sched.load_percent}%`}
+                </Badge>
+              )}
+              {isGuest && (
+                <Badge tone="warning">
+                  <Lock size={11} className="mr-1" /> {t('guestReadOnly')}
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mt-1 flex items-center gap-1.5 flex-wrap">
+              <span>{snap.participants.length} {t('participants').toLowerCase()}</span>
+              {snap.track.due_date ? (
+                <>
+                  <span>·</span>
+                  <span>{t('dueDate')}: <b>{snap.track.due_date}</b></span>
+                </>
+              ) : (
+                <>
+                  <span>·</span>
+                  <span>Дедлайн не задан</span>
+                </>
+              )}
+              {sched && (
+                <>
+                  <span>·</span>
+                  <span>{sched.remaining_hours}h left</span>
+                </>
+              )}
+              {canEdit && (
+                <button
+                  onClick={openEditTrackModal}
+                  className="ml-1 text-[var(--accent)] hover:underline inline-flex items-center gap-0.5 font-medium"
+                >
+                  <Pencil size={11} /> изменить
+                </button>
+              )}
+            </p>
+          </div>
+          <div className="flex items-center gap-3 px-3 py-1.5 sm:py-2 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] self-start sm:self-auto">
+            <ProgressRing percent={snap.track.my_progress} size={36} />
+            <div>
+              <div className="text-[11px] text-[var(--text-tertiary)]">{t('items')}</div>
+              <div className="text-sm font-semibold">{snap.track.my_progress}%</div>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-5 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0">
+          {(
+            [
+              ['items', `${t('items')} (${snap.items.length})`],
+              ['docs', `${t('notes')} (${trackDocs.length})`],
+              ['schedule', t('schedule')],
+              ['pace', t('paceBoard')],
+              ['participants', `${t('participants')} (${snap.participants.length})`],
+              ['history', `${t('history')} (${trackEvents.length})`],
+            ] as [Tab, string][]
+          ).map(([k, lbl]) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                tab === k
+                  ? 'border-[var(--accent)] text-[var(--text-primary)]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Tab Body */}
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
+        {/* TAB 1: SUBJECTS & JIRA-STYLE TASKS */}
+        {tab === 'items' && (
+          <div className="space-y-4">
+            {sched?.bottleneck && (
+              <div className="p-3.5 md:p-4 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger)] flex items-start sm:items-center gap-3">
+                <Flag size={18} className="text-[var(--danger)] shrink-0 mt-0.5 sm:mt-0" />
+                <div className="text-sm">
+                  <div className="font-semibold text-[var(--danger)]">
+                    {t('bottleneck')}: “{sched.bottleneck.title}”
+                  </div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {sched.bottleneck.stuck_count}/{sched.bottleneck.total_team} teammates below 40% (avg {sched.bottleneck.avg_progress}%).
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Mode filter pills */}
+            <div className="flex items-center gap-2 flex-wrap">
+              {(
+                [
+                  ['all', `All (${snap.items.length})`],
+                  ['shared_progress', `${t('modeShared')} (${snap.items.filter((i) => i.item_mode !== 'assigned_task').length})`],
+                  ['assigned_task', `${t('modeTask')} (${snap.items.filter((i) => i.item_mode === 'assigned_task').length})`],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  onClick={() => setModeFilter(k)}
+                  className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors ${
+                    modeFilter === k
+                      ? 'bg-[var(--bg-hover)] border-[var(--border-strong)] text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            {filteredItems.length === 0 ? (
+              <div className="p-8 rounded-xl border border-dashed border-[var(--border-strong)] text-center space-y-3">
+                <p className="text-sm text-[var(--text-secondary)]">
+                  No subjects or tasks yet. Add your first subject (everyone tracks 0–100%) or Jira-style assigned task.
+                </p>
+                <button onClick={() => setShowAdd(true)} className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-xs font-medium">
+                  + {t('addItem')}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredItems.map((it) => {
+                  const si = schedByItem[it.id]
+                  const docsCount = trackDocs.filter((d) => d.item_id === it.id).length
+                  const isTask = it.item_mode === 'assigned_task'
+                  return (
+                    <div
+                      key={it.id}
+                      onClick={() => setOpenSubjectId(it.id)}
+                      className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--accent)] p-4 transition-colors cursor-pointer"
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          {it.my_percent === 100 || it.task_status === 'done' ? (
+                            <CheckCircle2 size={18} className="text-[var(--success)] mt-0.5 shrink-0" />
+                          ) : isTask ? (
+                            <Briefcase size={17} className="text-[var(--purple)] mt-0.5 shrink-0" />
+                          ) : (
+                            <CircleDot size={17} className="text-[var(--accent)] mt-0.5 shrink-0" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-semibold">{it.title}</span>
+                              <Badge tone={isTask ? 'purple' : 'accent'}>
+                                {isTask ? 'Task' : 'Shared 0–100%'}
+                              </Badge>
+                              {si && it.my_percent < 100 && (
+                                <Badge tone={si.is_critical ? 'danger' : 'neutral'}>
+                                  {si.is_critical ? 'Critical' : `${t('mustStartBy')} ${si.must_start_by}`}
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2.5 flex-wrap text-xs text-[var(--text-tertiary)] mt-1">
+                              <span>{it.group_name}</span>
+                              <span>·</span>
+                              <span>{it.unit_size} {unitLabel} (~{it.norm_hours}h)</span>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1 text-[var(--accent)] font-medium">
+                                <FileText size={12} /> {docsCount} {t('notes').toLowerCase()}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right side: Jira Assign/Status OR Shared 0-100% progress */}
+                        <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap shrink-0" onClick={(e) => e.stopPropagation()}>
+                          {isTask ? (
+                            <>
+                              <select
+                                value={it.task_status || 'todo'}
+                                onChange={(e) => handleStatus(it.id, e.target.value)}
+                                className="h-8 px-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] text-xs font-medium"
+                              >
+                                {TASK_STATUSES.map((s) => (
+                                  <option key={s.value} value={s.value}>{s.label}</option>
+                                ))}
+                              </select>
+                              {it.assignee_name ? (
+                                <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[var(--bg-subtle)] text-xs">
+                                  <Avatar name={it.assignee_name} size={18} />
+                                  <span className="max-w-[90px] truncate">{it.assignee_name}</span>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => handleClaim(it.id)}
+                                  className="h-8 px-2.5 rounded-md bg-[var(--purple-soft)] text-[var(--purple)] text-xs font-semibold hover:opacity-85"
+                                >
+                                  {t('claimTask')}
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <div className="flex items-center gap-2 w-40">
+                              <ProgressBar percent={it.my_percent} color={it.my_percent === 100 ? 'var(--success)' : 'var(--accent)'} />
+                              <span className="text-xs font-semibold w-9 text-right">{it.my_percent}%</span>
+                            </div>
+                          )}
+
+                          {canEdit && (
+                            <>
+                              <button
+                                onClick={() => openItemPlanModal(it)}
+                                title={t('editItemPlan')}
+                                className="h-8 w-8 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] inline-flex items-center justify-center"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                              <button
+                                onClick={() => openProgress(it)}
+                                className="h-8 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium hover:bg-[var(--bg-hover)]"
+                              >
+                                {t('update')}
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() => setOpenSubjectId(it.id)}
+                            className="h-8 px-2.5 rounded-md bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium hover:opacity-90"
+                          >
+                            {t('openSubject')}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: TRACK DOCS (Figma Screen 26 — all documents gathered in this project) */}
+        {tab === 'docs' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                {(
+                  [
+                    ['all', `All docs (${trackDocs.length})`],
+                    ['items', `Linked to subjects (${trackDocs.filter((d) => !!d.item_id).length})`],
+                    ['track', `Track-wide (${trackDocs.filter((d) => !d.item_id).length})`],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    onClick={() => setDocFilter(k)}
+                    className={`h-8 px-3 rounded-lg text-xs font-medium border ${
+                      docFilter === k
+                        ? 'bg-[var(--bg-hover)] border-[var(--border-strong)] text-[var(--text-primary)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/api/v1/vault/export?team_id=${teamId}&track_id=${trackId}`}
+                  className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+                >
+                  <Download size={14} /> Export Track (.zip)
+                </a>
+                <button
+                  onClick={() => setShowNewDoc({})}
+                  className="h-8 px-3 rounded-md bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Plus size={14} /> {t('newDocHere')}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] divide-y divide-[var(--border-default)]">
+              {filteredDocs.length === 0 ? (
+                <div className="p-8 text-center text-sm text-[var(--text-tertiary)]">
+                  No documents in this track yet. Click “{t('newDocHere')}” or open any subject to start gathering notes.
+                </div>
+              ) : (
+                filteredDocs.map((d) => (
+                  <button
+                    key={d.id}
+                    onClick={() => openNoteById(d.id)}
+                    className="w-full px-4 md:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--bg-subtle)] text-left"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <FileText size={16} className="text-[var(--accent)] mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium truncate">{d.title}</div>
+                        <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)] mt-0.5 flex-wrap">
+                          <Avatar name={d.author_name} size={16} />
+                          <span>{d.author_name}</span>
+                          {d.last_commit_msg && <span className="truncate max-w-[260px]">· rev #{d.latest_rev_num}: “{d.last_commit_msg}”</span>}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                      <Badge tone={d.item_title ? 'accent' : 'neutral'}>{d.item_title || 'Track-wide'}</Badge>
+                      <span className="hidden sm:inline-flex items-center gap-1 text-xs font-mono">
+                        <span className="text-[var(--success)]">+{d.last_added}</span>
+                        <span className="text-[var(--danger)]">-{d.last_removed}</span>
+                      </span>
+                      <Badge tone="neutral">
+                        <History size={11} className="mr-1" /> {d.revision_count || 1}
+                      </Badge>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: APS SCHEDULE / TIMELINE & FLEXIBLE PLAN EDITING */}
+        {tab === 'schedule' && sched && (
+          <div className="space-y-5">
+            {/* Flexible Plan Control Strip */}
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-3.5 md:p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4 flex-wrap text-xs">
+                <div>
+                  <span className="text-[var(--text-tertiary)]">Целевая дата: </span>
+                  <b className="text-[var(--text-primary)]">{snap.track.due_date || sched.due_date}</b>
+                </div>
+                <div>
+                  <span className="text-[var(--text-tertiary)]">Прогноз финиша: </span>
+                  <b className={sched.is_overloaded ? 'text-[var(--warning)]' : 'text-[var(--success)]'}>{sched.projected_finish}</b>
+                </div>
+                <div>
+                  <span className="text-[var(--text-tertiary)]">Мой бюджет: </span>
+                  <b>{sched.weekly_hours}ч/нед</b> · <b>WIP {sched.wip_limit}</b> · <b>буфер {sched.safety_buffer_pct}%</b>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={openMyPlanModal}
+                  className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <SlidersHorizontal size={13} /> {t('adjustMyPlan')}
+                </button>
+                {canEdit && (
+                  <button
+                    onClick={openEditTrackModal}
+                    className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    <CalendarClock size={13} /> {t('editPlan')}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {sched.is_overloaded && (
+              <div className="p-4 rounded-xl bg-[var(--warning-soft)] border border-[var(--warning)] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Clock size={18} className="text-[var(--warning)]" />
+                  <div>
+                    <div className="text-sm font-semibold">
+                      {t('scheduleTight')}: {sched.load_percent}% ({sched.deficit_hours}h short by {sched.due_date})
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      Based on {sched.weekly_hours}h/week availability and {sched.pace_factor}× pace. Нажмите на быстрое решение справа:
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {sched.quick_fixes.map((qf) => (
+                    <button
+                      key={qf.kind}
+                      type="button"
+                      onClick={() => applyQuickFix(qf)}
+                      className="h-7 px-2.5 rounded-full bg-[var(--bg-surface)] border border-[var(--warning)] text-[var(--warning)] hover:bg-[var(--warning)] hover:text-white text-xs font-semibold transition-colors"
+                    >
+                      {qf.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid xl:grid-cols-[1fr_320px] gap-6 items-start">
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+                <div className="px-4 py-3 bg-[var(--bg-sidebar)] border-b border-[var(--border-default)] flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase text-[var(--text-tertiary)]">
+                    Timeline · {sched.today} → {sched.projected_finish}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    {canEdit && (
+                      <span className="hidden sm:inline text-[11px] text-[var(--text-tertiary)]">
+                        Нажмите на тему, чтобы изменить часы / даты / приоритет
+                      </span>
+                    )}
+                    <button onClick={load} className="text-xs text-[var(--accent)] inline-flex items-center gap-1 hover:underline">
+                      <RefreshCw size={12} /> {t('recalculate')}
+                    </button>
+                  </div>
+                </div>
+                {sched.items.map((si) => {
+                  const fullItem = snap.items.find((x) => x.id === si.item_id)
+                  const maxD = Math.max(14, ...sched.items.map((x) => x.end_day_index + 1))
+                  const leftPct = (si.start_day_index / maxD) * 100
+                  const widthPct = Math.max(10, ((si.end_day_index - si.start_day_index + 1) / maxD) * 100)
+                  const tone = si.my_percent === 100 ? 'success' : si.is_critical ? 'danger' : 'accent'
+                  return (
+                    <div
+                      key={si.item_id}
+                      className="px-4 py-3 border-t border-[var(--border-default)] flex flex-col md:grid md:grid-cols-[240px_1fr_auto] gap-2 md:gap-4 md:items-center hover:bg-[var(--bg-subtle)]/60 transition-colors"
+                    >
+                      <div className="flex items-center justify-between md:block min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-medium truncate">{si.title}</span>
+                          {si.custom_start && <Badge tone="purple">фикс.</Badge>}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-tertiary)] shrink-0">
+                          {si.planned_start} → {si.planned_end} · {si.norm_hours}h
+                          {si.custom_due ? ` · до ${si.custom_due}` : ''}
+                        </div>
+                      </div>
+                      <div
+                        onClick={() => canEdit && fullItem && openItemPlanModal(fullItem)}
+                        className={`relative h-7 rounded bg-[var(--bg-subtle)] ${canEdit ? 'cursor-pointer' : ''}`}
+                        title={canEdit ? 'Нажмите, чтобы изменить сроки или часы' : undefined}
+                      >
+                        <div
+                          className="absolute top-1 bottom-1 rounded px-2 flex items-center text-[11px] font-medium overflow-hidden whitespace-nowrap border"
+                          style={{
+                            left: `${Math.min(85, leftPct)}%`,
+                            width: `${Math.min(100 - Math.min(85, leftPct), widthPct)}%`,
+                            background: `var(--${tone}-soft)`,
+                            borderColor: `var(--${tone})`,
+                            color: `var(--${tone})`,
+                          }}
+                        >
+                          {si.my_percent === 100 ? 'Done' : si.is_critical ? t('criticalPath') : `+${si.buffer_days}d ${t('buffer')}`}
+                        </div>
+                      </div>
+                      {canEdit && fullItem && (
+                        <button
+                          onClick={() => openItemPlanModal(fullItem)}
+                          className="h-7 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1 self-end md:self-auto"
+                        >
+                          <Pencil size={11} /> Изменить
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="space-y-4">
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold">{t('todaysFocus')}</h3>
+                    <button
+                      onClick={openMyPlanModal}
+                      className="inline-flex items-center gap-1 text-xs text-[var(--accent)] hover:underline"
+                      title="Изменить часы на сегодня / неделю"
+                    >
+                      <Badge tone="accent">{sched.today_available}h</Badge>
+                    </button>
+                  </div>
+                  {sched.todays_focus.length === 0 ? (
+                    <p className="text-xs text-[var(--text-tertiary)]">All items completed!</p>
+                  ) : (
+                    sched.todays_focus.map((f) => {
+                      const fullItem = snap.items.find((x) => x.id === f.item_id)
+                      return (
+                        <div key={f.item_id} className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold truncate">{f.title}</span>
+                            {f.is_critical && <Badge tone="danger">Critical</Badge>}
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <Badge tone="accent">
+                              {f.from_percent}% → {f.target_percent}% (~{f.hours_today}h)
+                            </Badge>
+                            {canEdit && fullItem && (
+                              <button
+                                onClick={() => openProgress(fullItem)}
+                                className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                              >
+                                {t('update')}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: PACE BOARD (with Flexible Plan Adjustment Controls!) */}
+        {tab === 'pace' && sched && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
+                <Calendar size={14} className="text-[var(--accent)] shrink-0" />
+                <span>{t('paceExplainer')}</span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={openMyPlanModal}
+                  className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <SlidersHorizontal size={13} /> {t('adjustMyPlan')}
+                </button>
+                {canEdit && (
+                  <button
+                    onClick={openEditTrackModal}
+                    className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    <CalendarClock size={13} /> {t('editPlan')}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {(
+                [
+                  ['behind_3plus', t('behind3'), 'danger'],
+                  ['behind_1_2', t('behind1'), 'warning'],
+                  ['on_track', t('onTrack'), 'accent'],
+                  ['ahead_1_2', t('ahead1'), 'success'],
+                  ['ahead_3plus', t('ahead3'), 'success'],
+                ] as const
+              ).map(([bucket, label, tone]) => {
+                const cards = sched.pace_board.filter((p) => p.bucket === bucket)
+                return (
+                  <div key={bucket} className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-2.5 min-h-[260px] space-y-2.5">
+                    <div
+                      className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex justify-between"
+                      style={{ background: `var(--${tone}-soft)`, color: `var(--${tone})` }}
+                    >
+                      <span>{label}</span>
+                      <span>{cards.length}</span>
+                    </div>
+                    {cards.map((c) => {
+                      const isMe = c.user_id === currentUserId
+                      const nextItem = snap.items.find((x) => x.my_percent < 100) || snap.items[0]
+                      return (
+                        <div key={c.user_id} className="p-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Avatar name={c.user_name} size={24} />
+                              <span className="text-xs font-semibold truncate">{c.user_name}</span>
+                            </div>
+                            <Badge tone="neutral">{roleLabel(c.role)}</Badge>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Badge tone={tone}>{c.days_delta > 0 ? `+${c.days_delta}d` : `${c.days_delta}d`}</Badge>
+                            {c.at_risk && <Badge tone="danger">At risk</Badge>}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-secondary)] truncate">{c.current_item}</div>
+                          <ProgressBar percent={c.overall_percent} color={`var(--${tone})`} />
+                          {isMe && canEdit && (
+                            <div className="pt-1 flex items-center gap-1.5">
+                              {nextItem && (
+                                <button
+                                  onClick={() => openProgress(nextItem)}
+                                  className="flex-1 h-7 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-[11px] font-medium"
+                                >
+                                  {t('update')}
+                                </button>
+                              )}
+                              <button
+                                onClick={openMyPlanModal}
+                                className="flex-1 h-7 rounded-md bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90 text-[11px] font-medium"
+                              >
+                                Мой план
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: PARTICIPANTS & 3-ROLE MANAGEMENT (Admin / Editor / Guest) */}
+        {tab === 'participants' && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-4 flex-wrap text-[var(--text-secondary)]">
+                <span><b className="text-[var(--purple)]">{t('roleAdmin')}</b> — роли, сроки, полный журнал</span>
+                <span><b className="text-[var(--accent)]">{t('roleEditor')}</b> — темы, прогресс, документы, планы</span>
+                <span><b className="text-[var(--warning)]">{t('roleGuest')}</b> — только просмотр и копирование базы знаний</span>
+              </div>
+              {canEdit && (
+                <button
+                  onClick={() => setShowInvite(true)}
+                  className="h-8 px-3 rounded-md bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <UserPlus size={13} /> {t('invite')}
+                </button>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-[var(--bg-sidebar)] border-b border-[var(--border-default)]">
+                  <tr>
+                    <th className="text-left px-4 py-3 font-medium text-[var(--text-tertiary)] uppercase">{t('participants')}</th>
+                    <th className="text-left px-3 py-3 font-medium text-[var(--text-tertiary)] uppercase">Роль</th>
+                    {snap.items.map((it) => (
+                      <th key={it.id} className="px-3 py-3 font-medium text-[var(--text-tertiary)] text-center max-w-[120px] truncate">
+                        {it.title}
+                      </th>
+                    ))}
+                    <th className="px-4 py-3 font-medium text-[var(--text-tertiary)] text-center uppercase">Overall</th>
+                    {isAdmin && <th className="px-3 py-3 font-medium text-[var(--text-tertiary)] text-right uppercase">Действия</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {snap.participants.map((p) => {
+                    const isRowOwner = p.role === 'owner' || p.user_id === snap.track.owner_id
+                    const isSelf = p.user_id === currentUserId
+                    return (
+                      <tr key={p.user_id} className="border-t border-[var(--border-default)]">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar name={p.user_name} src={p.avatar_url} size={28} />
+                            <div>
+                              <div className="font-medium text-sm">
+                                {p.user_name} {isSelf && <span className="text-xs text-[var(--text-tertiary)]">(вы)</span>}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-tertiary)]">@{p.username || p.user_email}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          {isAdmin && !isRowOwner && !isSelf ? (
+                            <select
+                              value={p.role}
+                              onChange={(e) => handleChangeParticipantRole(p.user_id, e.target.value)}
+                              className="h-7 px-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-medium"
+                            >
+                              <option value="admin">{t('roleAdmin')}</option>
+                              <option value="editor">{t('roleEditor')}</option>
+                              <option value="guest">{t('roleGuest')}</option>
+                            </select>
+                          ) : (
+                            <Badge tone={isRowOwner ? 'purple' : p.role === 'admin' ? 'accent' : p.role === 'guest' ? 'warning' : 'neutral'}>
+                              {roleLabel(isRowOwner ? 'owner' : p.role)}
+                            </Badge>
+                          )}
+                        </td>
+                        {snap.items.map((it) => {
+                          const v = it.team_percents[p.user_id] ?? 0
+                          const tone = v === 100 ? 'success' : v >= 50 ? 'accent' : v > 0 ? 'warning' : 'neutral'
+                          return (
+                            <td key={it.id} className="px-2 py-2 text-center">
+                              <span
+                                className="inline-block w-14 py-1.5 rounded-md font-semibold"
+                                style={{
+                                  background: tone === 'neutral' ? 'var(--bg-subtle)' : `var(--${tone}-soft)`,
+                                  color: tone === 'neutral' ? 'var(--text-tertiary)' : `var(--${tone})`,
+                                }}
+                              >
+                                {v}%
+                              </span>
+                            </td>
+                          )
+                        })}
+                        <td className="px-4 py-3 text-center font-semibold text-sm">{p.overall}%</td>
+                        {isAdmin && (
+                          <td className="px-3 py-3 text-right">
+                            {!isRowOwner && !isSelf && (
+                              <button
+                                onClick={() => handleRemoveParticipant(p.user_id, p.user_name)}
+                                className="text-xs font-medium text-[var(--danger)] hover:underline"
+                              >
+                                Удалить
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: COMPLETE TRACK EVENT HISTORY (All Track Events for Creator/Admins + Filters) */}
+        {tab === 'history' && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
+                <Activity size={14} className="text-[var(--accent)] shrink-0" />
+                <span>
+                  {isAdmin
+                    ? 'Полный журнал всех событий трека для создателя и админов: создание, изменение сроков и планов, задачи, прогресс, участники, роли и документы.'
+                    : t('historyNotice')}
+                </span>
+              </div>
+              {isAdmin && <Badge tone="purple">Full Creator Log · {trackEvents.length}</Badge>}
+            </div>
+
+            {/* Category + Participant Filters */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(
+                  [
+                    ['all', `${t('allEvents')} (${trackEvents.length})`],
+                    ['progress', t('catProgress')],
+                    ['plan', t('catPlan')],
+                    ['item', t('catItems')],
+                    ['member', t('catMembers')],
+                    ['doc', t('catDocs')],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    onClick={() => setEventCatFilter(k)}
+                    className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors ${
+                      eventCatFilter === k
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <select
+                value={eventActorFilter}
+                onChange={(e) => setEventActorFilter(e.target.value)}
+                className="h-8 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
+              >
+                <option value="all">Все участники</option>
+                {snap.participants.map((p) => (
+                  <option key={p.user_id} value={p.user_id}>
+                    {p.user_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] divide-y divide-[var(--border-default)]">
+              {filteredEvents.length === 0 ? (
+                <div className="p-8 text-center text-sm text-[var(--text-tertiary)]">{t('noChangesYet')}</div>
+              ) : (
+                filteredEvents.map((ev) => {
+                  const toneMap: Record<string, 'accent' | 'success' | 'warning' | 'purple' | 'danger' | 'neutral'> = {
+                    plan: 'warning',
+                    progress: 'success',
+                    member: 'purple',
+                    doc: 'accent',
+                    item: 'accent',
+                    track: 'neutral',
+                  }
+                  const actionLabels: Record<string, string> = {
+                    track_created: 'создал трек',
+                    track_updated: 'обновил трек',
+                    deadline_changed: 'изменил срок трека',
+                    plan_updated: 'изменил план / сроки',
+                    item_created: 'добавил тему / задачу',
+                    item_updated: 'обновил тему / задачу',
+                    item_deleted: 'удалил тему / задачу',
+                    task_claimed: 'взял задачу в работу',
+                    progress_updated: 'обновил прогресс',
+                    invite_sent: 'отправил приглашение',
+                    invite_accepted: 'принял приглашение',
+                    invite_declined: 'отклонил приглашение',
+                    role_changed: 'изменил роль участника',
+                    member_removed: 'удалил участника',
+                    doc_created: 'создал документ',
+                    doc_updated: 'сохранил ревизию документа',
+                  }
+                  const catBadge = toneMap[ev.category] || 'neutral'
+                  return (
+                    <div key={ev.id} className="p-4 flex items-start gap-3">
+                      <Avatar name={ev.actor_name || 'User'} src={ev.actor_avatar_url} size={32} />
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap text-sm">
+                          <span className="font-semibold">{ev.actor_name}</span>
+                          <span className="text-[var(--text-secondary)]">{actionLabels[ev.action] || ev.action}</span>
+                          {ev.target_title && <span className="font-medium">«{ev.target_title}»</span>}
+                          <Badge tone={catBadge}>{ev.category}</Badge>
+                        </div>
+                        {ev.details && <p className="text-xs text-[var(--text-secondary)]">{ev.details}</p>}
+                        {ev.category === 'doc' && ev.target_id && (
+                          <button
+                            onClick={() => openNoteById(ev.target_id!)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[var(--accent)] text-xs font-medium text-[var(--accent)]"
+                          >
+                            <FileText size={12} /> Открыть документ
+                          </button>
+                        )}
+                        <div className="text-[11px] text-[var(--text-tertiary)]">
+                          {new Date(ev.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Modal: Update Progress 0-100% + Attach Project Doc (Figma Screen 28) */}
+      {editItem && (
+        <Modal title={t('updateProgress')} subtitle={editItem.title} onClose={() => setEditItem(null)}>
+          <form onSubmit={saveProgress} className="space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-[var(--text-secondary)]">{editItem.my_percent}%</span>
+              <span className="text-[var(--text-tertiary)]">→</span>
+              <span className="text-3xl font-bold text-[var(--accent)]">{pct}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={pct}
+              onChange={(e) => setPct(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+            <div className="grid grid-cols-5 gap-2">
+              {[0, 25, 50, 75, 100].map((v) => (
+                <button
+                  type="button"
+                  key={v}
+                  onClick={() => setPct(v)}
+                  className={`h-8 rounded-md text-xs font-medium border ${
+                    pct === v
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                      : 'border-[var(--border-default)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  {v}%
+                </button>
+              ))}
+            </div>
+
+            {bundle.length > 0 && (
+              <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] space-y-2">
+                <div className="text-xs font-semibold text-[var(--text-secondary)]">{t('what100Means')}</div>
+                {bundle.map((b, i) => (
+                  <label key={i} className="flex items-center justify-between text-xs cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <input type="checkbox" checked={b.done} onChange={() => toggleBundleStep(i)} />
+                      {b.label}
+                    </span>
+                    <span className="text-[var(--text-tertiary)]">{b.weight}%</span>
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {/* Attach Project Document */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-[var(--text-secondary)]">{t('attachDoc')}</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = editItem
+                    setEditItem(null)
+                    setShowNewDoc({ itemId: target.id, itemTitle: target.title })
+                  }}
+                  className="text-xs text-[var(--accent)] hover:underline"
+                >
+                  + {t('newDocHere')}
+                </button>
+              </div>
+              <select
+                value={attachedNoteId}
+                onChange={(e) => setAttachedNoteId(e.target.value)}
+                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs"
+              >
+                <option value="">None</option>
+                {trackDocs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title} (rev #{d.latest_rev_num || 1} · +{d.last_added}/-{d.last_removed})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('actualHours')}</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={actualHrs}
+                onChange={(e) => setActualHrs(e.target.value)}
+                placeholder="1.5"
+                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('whatLearned')}</label>
+              <textarea
+                rows={2}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditItem(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
+                {t('cancel')}
+              </button>
+              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">
+                {t('saveChange')} ({editItem.my_percent}% → {pct}%)
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: Add Subject or Jira Task */}
+      {showAdd && (
+        <Modal title={t('addItem')} onClose={() => setShowAdd(false)}>
+          <form onSubmit={addItem} className="space-y-3.5">
+            {/* Mode Selector */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setNewMode('shared_progress')}
+                className={`p-3 rounded-lg border text-left transition-colors ${
+                  newMode === 'shared_progress'
+                    ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-default)]'
+                }`}
+              >
+                <div className="text-xs font-semibold flex items-center gap-1.5">
+                  <Users size={14} className="text-[var(--accent)]" /> {t('modeShared')}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">Everyone studies &amp; tracks 0–100%</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewMode('assigned_task')}
+                className={`p-3 rounded-lg border text-left transition-colors ${
+                  newMode === 'assigned_task'
+                    ? 'bg-[var(--purple-soft)] border-[var(--purple)]'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-default)]'
+                }`}
+              >
+                <div className="text-xs font-semibold flex items-center gap-1.5">
+                  <Briefcase size={14} className="text-[var(--purple)]" /> {t('modeTask')}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">Assign / Claim + Jira status</div>
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
+              <input required value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Chapter 3: Select & Timeouts" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('description')}</label>
+              <textarea rows={2} value={newDesc} onChange={(e) => setNewDesc(e.target.value)} className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+            </div>
+
+            {newMode === 'assigned_task' && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('assignee')}</label>
+                  <select value={newAssigneeId} onChange={(e) => setNewAssigneeId(e.target.value)} className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
+                    <option value="">{t('unassigned')}</option>
+                    {snap.participants.map((p) => (
+                      <option key={p.user_id} value={p.user_id}>{p.user_name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Priority</label>
+                  <select value={newPriority} onChange={(e) => setNewPriority(Number(e.target.value))} className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
+                    <option value={1}>High</option>
+                    <option value={2}>Normal</option>
+                    <option value={3}>Low</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Group</label>
+                <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Size ({unitLabel})</label>
+                <input type="number" step="0.5" value={newUnits} onChange={(e) => setNewUnits(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Est. hours</label>
+                <input type="number" step="0.5" value={newHours} onChange={(e) => setNewHours(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+              </div>
+            </div>
+            {snap.items.length > 0 && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Depends on (optional)</label>
+                <select value={newDep} onChange={(e) => setNewDep(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
+                  <option value="">None</option>
+                  {snap.items.map((x) => (
+                    <option key={x.id} value={x.id}>{x.title}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowAdd(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
+              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: New Project Doc */}
+      {showNewDoc && (
+        <Modal title={t('newDocHere')} subtitle={showNewDoc.itemTitle || snap.track.title} onClose={() => setShowNewDoc(null)}>
+          <form onSubmit={createProjectDoc} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
+              <input required value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="Channel axioms & nil channels" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Visibility</label>
+              <select value={docVis} onChange={(e) => setDocVis(e.target.value as 'track' | 'team' | 'private')} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
+                <option value="track">Shared with Track</option>
+                <option value="team">Shared with Whole Team</option>
+                <option value="private">Private (only me)</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowNewDoc(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
+              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: Invite to Track (with 3-Role Selection!) */}
+      {showInvite && (
+        <Modal title={t('invite')} subtitle={snap.track.title} onClose={() => setShowInvite(false)}>
+          <form onSubmit={sendInvite} className="space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('username')}</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[var(--text-tertiary)] select-none">@</span>
+                <input
+                  required
+                  type="text"
+                  value={invEmail}
+                  onChange={(e) => setInvEmail(e.target.value.replace(/^@+/, ''))}
+                  placeholder="teammate (или email)"
+                  className="w-full h-9 pl-7 pr-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Роль участника / Role</label>
+              <select
+                value={invRole}
+                onChange={(e) => setInvRole(e.target.value as 'admin' | 'editor' | 'guest')}
+                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+              >
+                <option value="editor">{t('roleEditor')} — может редактировать темы, прогресс и документы</option>
+                {isAdmin && <option value="admin">{t('roleAdmin')} — полное управление треком и ролями</option>}
+                <option value="guest">{t('roleGuest')} — только просмотр и копирование базы знаний</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Message</label>
+              <textarea rows={2} value={invMsg} onChange={(e) => setInvMsg(e.target.value)} className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowInvite(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
+              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('invite')}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: Edit Track Plan & Deadline */}
+      {showEditTrack && (
+        <Modal title={t('editPlan')} subtitle={snap.track.title} onClose={() => setShowEditTrack(false)}>
+          <form onSubmit={saveTrackPlan} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
+              <input
+                required
+                value={trTitleEdit}
+                onChange={(e) => setTrTitleEdit(e.target.value)}
+                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('description')}</label>
+              <textarea
+                rows={2}
+                value={trDescEdit}
+                onChange={(e) => setTrDescEdit(e.target.value)}
+                className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('dueDate')}</label>
+              <input
+                type="date"
+                value={trDueEdit}
+                onChange={(e) => setTrDueEdit(e.target.value)}
+                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+              />
+              <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                {[3, 7, 14, 30].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setTrDueEdit(addDaysISO(trDueEdit || sched?.today || '', d))}
+                    className="h-7 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] hover:border-[var(--accent)] text-xs font-medium"
+                  >
+                    +{d} дн.
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setTrDueEdit('')}
+                  className="h-7 px-2.5 rounded-md border border-[var(--border-default)] text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                >
+                  Авто
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('trackType')}</label>
+                <select
+                  value={trKindEdit}
+                  onChange={(e) => setTrKindEdit(e.target.value as 'together' | 'individual' | 'tasks')}
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                >
+                  <option value="together">{t('together')}</option>
+                  <option value="individual">{t('individual')}</option>
+                  <option value="tasks">{t('tasks')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('planningUnit')}</label>
+                <select
+                  value={trUnitEdit}
+                  onChange={(e) => setTrUnitEdit(e.target.value as 'hours' | 'pages' | 'lectures' | 'problems')}
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                >
+                  <option value="hours">{t('unitHours')}</option>
+                  <option value="pages">{t('unitPages')}</option>
+                  <option value="lectures">{t('unitLectures')}</option>
+                  <option value="problems">{t('unitProblems')}</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowEditTrack(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
+                {t('cancel')}
+              </button>
+              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('save')}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: Edit Item Schedule (Hours / Priority / Pinned Start / Custom Due / Delete) */}
+      {editPlanItem && (
+        <Modal title={t('editItemPlan')} subtitle={editPlanItem.title} onClose={() => setEditPlanItem(null)}>
+          <form onSubmit={saveItemPlan} className="space-y-3.5">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
+                <input
+                  required
+                  value={ipTitle}
+                  onChange={(e) => setIpTitle(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Группа</label>
+                <input
+                  value={ipGroup}
+                  onChange={(e) => setIpGroup(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Объём ({unitLabel})</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  value={ipUnits}
+                  onChange={(e) => setIpUnits(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Оценка (часы)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  value={ipHours}
+                  onChange={(e) => setIpHours(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Приоритет</label>
+                <select
+                  value={ipPriority}
+                  onChange={(e) => setIpPriority(Number(e.target.value))}
+                  className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                >
+                  <option value={1}>Высокий (P1)</option>
+                  <option value={2}>Обычный (P2)</option>
+                  <option value={3}>Низкий (P3)</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Фиксированный старт (опц.)</label>
+                <input
+                  type="date"
+                  value={ipStart}
+                  onChange={(e) => setIpStart(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+                <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                  {[0, 1, 3, 7].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setIpStart(addDaysISO(sched?.today || '', d))}
+                      className="h-6 px-2 rounded border border-[var(--border-default)] bg-[var(--bg-sidebar)] text-[11px] hover:border-[var(--accent)]"
+                    >
+                      {d === 0 ? 'Сегодня' : `+${d}д`}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setIpStart('')}
+                    className="h-6 px-2 rounded border border-[var(--border-default)] text-[11px] text-[var(--text-tertiary)]"
+                  >
+                    Авто
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Дедлайн темы (опц.)</label>
+                <input
+                  type="date"
+                  value={ipDue}
+                  onChange={(e) => setIpDue(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+            </div>
+            {snap.items.length > 1 && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Зависит от темы (сначала пройти)</label>
+                <select
+                  value={ipDep}
+                  onChange={(e) => setIpDep(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                >
+                  <option value="">Без зависимости</option>
+                  {snap.items
+                    .filter((x) => x.id !== editPlanItem.id)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.title}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-default)]">
+              <button
+                type="button"
+                onClick={() => handleDeleteItem(editPlanItem.id)}
+                className="h-9 px-3 rounded-md bg-[var(--danger-soft)] text-[var(--danger)] text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Trash2 size={13} /> Удалить
+              </button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setEditPlanItem(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
+                  {t('cancel')}
+                </button>
+                <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('save')}</button>
+              </div>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: Flexibly Adjust My Plan (Weekly Hours, Days Off, WIP, Buffer, Target Date) */}
+      {showMyPlan && calDraft && (
+        <Modal
+          title={t('adjustMyPlan')}
+          subtitle="Подстройте свой реальный график часов, выходные дни и дедлайн — план и доска темпа пересчитаются сразу."
+          onClose={() => setShowMyPlan(false)}
+        >
+          <form onSubmit={saveMyPlan} className="space-y-4">
+            {/* Weekly hours per weekday */}
+            <div>
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-2">
+                {t('weeklyHours')} (итого:{' '}
+                {WEEK_DAYS.reduce((acc, d) => acc + (Number(calDraft.weekly_hours[d.key]) || 0), 0).toFixed(1)} ч/нед)
+              </label>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEK_DAYS.map((d) => (
+                  <div key={d.key} className="text-center">
+                    <div className="text-[11px] font-medium text-[var(--text-tertiary)] mb-1">{d.label}</div>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      max="16"
+                      value={calDraft.weekly_hours[d.key] ?? 0}
+                      onChange={(e) =>
+                        setCalDraft({
+                          ...calDraft,
+                          weekly_hours: { ...calDraft.weekly_hours, [d.key]: parseFloat(e.target.value) || 0 },
+                        })
+                      }
+                      className="w-full h-9 px-1 text-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-semibold"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('wipLimit')}</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={6}
+                  value={calDraft.wip_limit}
+                  onChange={(e) => setCalDraft({ ...calDraft, wip_limit: Number(e.target.value) || 2 })}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('safetyBuffer')}</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={45}
+                  value={calDraft.safety_buffer_pct}
+                  onChange={(e) => setCalDraft({ ...calDraft, safety_buffer_pct: Number(e.target.value) || 0 })}
+                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                />
+              </div>
+            </div>
+
+            {canEdit && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Целевая дата трека ({snap.track.title})
+                </label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="date"
+                    value={trDueEdit}
+                    onChange={(e) => setTrDueEdit(e.target.value)}
+                    className="flex-1 min-w-[150px] h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                  />
+                  {[3, 7, 14].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setTrDueEdit(addDaysISO(trDueEdit || sched?.today || '', d))}
+                      className="h-9 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] hover:border-[var(--accent)] text-xs font-medium"
+                    >
+                      +{d}д
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Days off / special busy days */}
+            <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] space-y-2.5">
+              <div className="text-xs font-semibold text-[var(--text-secondary)]">Выходные / особые дни (перенос нагрузки)</div>
+              <div className="grid grid-cols-[1fr_70px_1fr_auto] gap-1.5">
+                <input
+                  type="date"
+                  value={dayOffDate}
+                  onChange={(e) => setDayOffDate(e.target.value)}
+                  className="h-8 px-2 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs"
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="12"
+                  value={dayOffHours}
+                  onChange={(e) => setDayOffHours(e.target.value)}
+                  placeholder="0ч"
+                  className="h-8 px-2 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs"
+                />
+                <input
+                  value={dayOffReason}
+                  onChange={(e) => setDayOffReason(e.target.value)}
+                  placeholder="Экзамен / работа"
+                  className="h-8 px-2 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!dayOffDate) return
+                    const filtered = (calDraft.days_off || []).filter((x) => x.date !== dayOffDate)
+                    setCalDraft({
+                      ...calDraft,
+                      days_off: [...filtered, { date: dayOffDate, available_hours: parseFloat(dayOffHours) || 0, reason: dayOffReason }],
+                    })
+                    setDayOffDate('')
+                    setDayOffReason('')
+                  }}
+                  className="h-8 px-2.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-semibold"
+                >
+                  +
+                </button>
+              </div>
+              {(calDraft.days_off || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {calDraft.days_off.map((d) => (
+                    <span
+                      key={d.date}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-default)] text-[11px]"
+                    >
+                      <b>{d.date}</b> ({d.available_hours}h){d.reason ? ` · ${d.reason}` : ''}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCalDraft({ ...calDraft, days_off: calDraft.days_off.filter((x) => x.date !== d.date) })
+                        }
+                        className="text-[var(--danger)] font-bold"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowMyPlan(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
+                {t('cancel')}
+              </button>
+              <button
+                disabled={planSaving}
+                className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium disabled:opacity-50"
+              >
+                {planSaving ? '…' : 'Сохранить и пересчитать'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}

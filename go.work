@@ -1,0 +1,10 @@
+go 1.24
+
+use (
+	./pkg
+	./services/auth
+	./services/track
+	./services/aps
+	./services/notes
+	./services/gateway
+)

@@ -1,0 +1,119 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shareitup}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shareitup_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-shareitup}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shareitup} -d ${POSTGRES_DB:-shareitup}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE: auth
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://${POSTGRES_USER:-shareitup}:${POSTGRES_PASSWORD:-shareitup_secret}@postgres:5432/${POSTGRES_DB:-shareitup}?sslmode=disable
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+
+  track-service:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE: track
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://${POSTGRES_USER:-shareitup}:${POSTGRES_PASSWORD:-shareitup_secret}@postgres:5432/${POSTGRES_DB:-shareitup}?sslmode=disable
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev_internal_secret}
+
+  aps-service:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE: aps
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      track-service:
+        condition: service_started
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://${POSTGRES_USER:-shareitup}:${POSTGRES_PASSWORD:-shareitup_secret}@postgres:5432/${POSTGRES_DB:-shareitup}?sslmode=disable
+      TRACK_SERVICE_URL: http://track-service:8082
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev_internal_secret}
+
+  notes-service:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.service
+      args:
+        SERVICE: notes
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8084"
+      DATABASE_URL: postgres://${POSTGRES_USER:-shareitup}:${POSTGRES_PASSWORD:-shareitup_secret}@postgres:5432/${POSTGRES_DB:-shareitup}?sslmode=disable
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev_internal_secret}
+
+  gateway:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.gateway
+    restart: unless-stopped
+    depends_on:
+      - auth-service
+      - track-service
+      - aps-service
+      - notes-service
+    environment:
+      PORT: "8080"
+      AUTH_SERVICE_URL: http://auth-service:8081
+      TRACK_SERVICE_URL: http://track-service:8082
+      APS_SERVICE_URL: http://aps-service:8083
+      NOTES_SERVICE_URL: http://notes-service:8084
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev_internal_secret}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    profiles: ["tls"]
+    depends_on:
+      - gateway
+    environment:
+      DOMAIN: ${DOMAIN:-progress.duda.uz}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
