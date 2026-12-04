@@ -101,6 +101,7 @@ function OutlineEditorInner({
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved')
   const [savedToast, setSavedToast] = useState('')
   const [showSlash, setShowSlash] = useState(false)
+  const [serifMode, setSerifMode] = useState(() => localStorage.getItem('shareitup_serif') === '1')
 
   // Real-time collaboration state
   const [collabStatus, setCollabStatus] = useState<CollabStatus>('connecting')
@@ -784,41 +785,100 @@ function OutlineEditorInner({
                 <button
                   type="button"
                   onClick={() => insertBlock('wiki')}
-                  className="ml-1 h-7 px-2 rounded-md text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] shrink-0"
+                  className="ml-1 h-7 px-2 rounded-md text-xs font-medium text-[var(--wikilink)] hover:bg-[var(--wikilink-soft)] shrink-0"
                 >
                   [[link]]
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSerifMode((v) => {
+                      const next = !v
+                      localStorage.setItem('shareitup_serif', next ? '1' : '0')
+                      return next
+                    })
+                  }}
+                  title="Editorial Serif Reading Mode (Newsreader)"
+                  className={`ml-1 h-7 px-2 rounded-md text-xs font-serif transition-colors shrink-0 ${
+                    serifMode
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                      : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  Aa
                 </button>
               </div>
             )}
 
-            {/* Slash / Insert Popover */}
+            {/* Floating Obsidian /Slash Command Popover */}
             {showSlash && !rawMode && (
-              <div className="mx-4 mt-2 p-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-lg grid grid-cols-2 sm:grid-cols-4 gap-1 text-xs z-20">
-                {[
-                  ['h1', 'Heading 1', Heading1],
-                  ['h2', 'Heading 2', Heading2],
-                  ['h3', 'Heading 3', Heading3],
-                  ['bullet', 'Bullet list', List],
-                  ['ordered', 'Numbered list', ListOrdered],
-                  ['task', 'Checklist [ ]', CheckSquare],
-                  ['code', 'Code block', FileCode2],
-                  ['quote', 'Callout / Quote', Quote],
-                  ['table', 'Table (3×3)', TableIcon],
-                  ['hr', 'Divider', Minus],
-                  ['wiki', '[[Wikilink]]', Link2],
-                ].map(([k, l, Ic]) => {
-                  const Icon = Ic as React.ComponentType<{ size?: number }>
-                  return (
-                    <button
-                      key={k as string}
-                      type="button"
-                      onClick={() => insertBlock(k as string)}
-                      className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-[var(--bg-hover)] text-left"
-                    >
-                      <Icon size={14} /> <span>{l as string}</span>
-                    </button>
-                  )
-                })}
+              <div className="mx-4 mt-2 w-full max-w-[340px] rounded-xl ui-popover overflow-hidden z-30">
+                <div className="px-3.5 py-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] flex items-center justify-between text-[11px]">
+                  <span className="font-mono font-medium text-[var(--accent-text)]">/insert</span>
+                  <span className="text-[var(--text-tertiary)]">Insert block</span>
+                </div>
+                <div className="p-1.5 space-y-2 max-h-72 overflow-y-auto">
+                  <div>
+                    <div className="px-2.5 py-1 ui-section-label">Code &amp; Callouts</div>
+                    <div className="space-y-0.5">
+                      {(
+                        [
+                          ['bash', 'Bash / Recon Snippet', Terminal, '```bash'],
+                          ['code', 'Code block', FileCode2, '```'],
+                          ['quote', 'Obsidian Callout', Quote, '>[!tip]'],
+                          ['wiki', 'Link Vault Note', Link2, '[[note]]'],
+                        ] as const
+                      ).map(([k, l, Icon, hint]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => insertBlock(k)}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--accent-soft)] text-left text-xs transition-colors group"
+                        >
+                          <span className="flex items-center gap-2 text-[var(--text-primary)] font-medium">
+                            <Icon size={14} className="text-[var(--accent-text)]" />
+                            <span>{l}</span>
+                          </span>
+                          <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)]">
+                            {hint}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="px-2.5 py-1 ui-section-label">Structure &amp; Lists</div>
+                    <div className="space-y-0.5">
+                      {(
+                        [
+                          ['h1', 'Heading 1', Heading1, '#'],
+                          ['h2', 'Heading 2', Heading2, '##'],
+                          ['h3', 'Heading 3', Heading3, '###'],
+                          ['task', 'Task Checklist', CheckSquare, '- [ ]'],
+                          ['bullet', 'Bullet list', List, '-'],
+                          ['ordered', 'Numbered list', ListOrdered, '1.'],
+                          ['table', 'Table (3×3)', TableIcon, '/table'],
+                          ['hr', 'Divider', Minus, '---'],
+                        ] as const
+                      ).map(([k, l, Icon, hint]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => insertBlock(k)}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--accent-soft)] text-left text-xs transition-colors group"
+                        >
+                          <span className="flex items-center gap-2 text-[var(--text-primary)] font-medium">
+                            <Icon size={14} className="text-[var(--text-secondary)] group-hover:text-[var(--accent-text)]" />
+                            <span>{l}</span>
+                          </span>
+                          <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)]">
+                            {hint}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -889,12 +949,12 @@ function OutlineEditorInner({
                   )}
                 </div>
 
-                {/* BubbleMenu on text selection */}
+                {/* Obsidian Floating BubbleMenu on text selection */}
                 {!rawMode && !readOnly && editor && (
                   <BubbleMenu
                     editor={editor}
                     tippyOptions={{ duration: 120 }}
-                    className="flex items-center gap-0.5 p-1 rounded-lg bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xl"
+                    className="flex items-center gap-0.5 p-1 rounded-xl ui-popover"
                   >
                     {[
                       [Bold, () => editor.chain().focus().toggleBold().run(), editor.isActive('bold')],
@@ -910,7 +970,11 @@ function OutlineEditorInner({
                           key={idx}
                           type="button"
                           onClick={fn as () => void}
-                          className={`p-1.5 rounded ${active ? 'bg-white/25' : 'hover:bg-white/15'}`}
+                          className={`p-1.5 rounded-lg transition-colors ${
+                            active
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                          }`}
                         >
                           <Icon size={14} />
                         </button>
@@ -933,7 +997,7 @@ function OutlineEditorInner({
                     className="w-full p-4 rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] font-mono text-sm leading-relaxed outline-none focus:border-[var(--accent)]"
                   />
                 ) : (
-                  <div className="outline-prose pt-1">
+                  <div className={`outline-prose pt-1 ${serifMode ? 'font-serif-read' : ''}`}>
                     <EditorContent editor={editor} />
                   </div>
                 )}

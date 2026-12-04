@@ -2,23 +2,28 @@ import React from 'react'
 import { X } from 'lucide-react'
 import { Locale, useI18n } from '../i18n'
 
-type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'purple'
+type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'purple' | 'wikilink'
 
 const toneStyles: Record<Tone, string> = {
   neutral: 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]',
-  accent: 'bg-[var(--accent-soft)] text-[var(--accent)]',
+  accent: 'bg-[var(--accent-soft)] text-[var(--accent-text)]',
   success: 'bg-[var(--success-soft)] text-[var(--success)]',
   warning: 'bg-[var(--warning-soft)] text-[var(--warning)]',
   danger: 'bg-[var(--danger-soft)] text-[var(--danger)]',
   purple: 'bg-[var(--purple-soft)] text-[var(--purple)]',
+  wikilink: 'bg-[var(--wikilink-soft)] text-[var(--wikilink)]',
 }
 
 export function Badge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: Tone }) {
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${toneStyles[tone]}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${toneStyles[tone]}`}>
       {children}
     </span>
   )
+}
+
+export function Kbd({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <kbd className={`kbd ${className}`}>{children}</kbd>
 }
 
 export function ProgressBar({ percent, color = 'var(--accent)', height = 6 }: { percent: number; color?: string; height?: number }) {
@@ -113,26 +118,78 @@ export function Avatar({
   )
 }
 
-export function Modal({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }) {
+export function Modal({
+  title,
+  subtitle,
+  eyebrow,
+  badge,
+  size = 'md',
+  noBodyPadding = false,
+  onClose,
+  children,
+}: {
+  title?: string
+  subtitle?: string
+  eyebrow?: React.ReactNode
+  badge?: React.ReactNode
+  size?: 'md' | 'lg'
+  noBodyPadding?: boolean
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const maxW = size === 'lg' ? 'sm:max-w-[600px]' : 'sm:max-w-[520px]'
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center ui-overlay sm:p-4" onClick={onClose}>
       <div
-        className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-xl overflow-hidden max-h-[92dvh] flex flex-col"
+        className={`w-full ${maxW} rounded-t-2xl sm:rounded-2xl ui-modal overflow-hidden max-h-[92dvh] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sm:hidden flex justify-center pt-2.5 pb-1">
           <div className="w-10 h-1 rounded-full bg-[var(--border-strong)]" />
         </div>
-        <div className="flex items-center justify-between px-5 sm:px-6 py-3.5 sm:py-4 border-b border-[var(--border-default)] shrink-0">
-          <div className="min-w-0 pr-2">
-            <h3 className="text-base font-semibold text-[var(--text-primary)] truncate">{title}</h3>
-            {subtitle && <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">{subtitle}</p>}
+        {(title || eyebrow) && (
+          <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-3.5 border-b border-[var(--border-default)] shrink-0">
+            <div className="min-w-0 flex-1">
+              {eyebrow && (
+                <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mb-0.5">
+                  {eyebrow}
+                  {badge}
+                </div>
+              )}
+              {title && (
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--text-primary)] truncate">{title}</h3>
+                  {!eyebrow && badge}
+                </div>
+              )}
+              {subtitle && <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">{subtitle}</p>}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Kbd className="hidden sm:inline-flex">ESC</Kbd>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] shrink-0">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="p-5 sm:p-6 overflow-y-auto">{children}</div>
+        )}
+        <div className={`${noBodyPadding ? '' : 'p-5 sm:p-6'} overflow-y-auto`}>{children}</div>
       </div>
     </div>
   )

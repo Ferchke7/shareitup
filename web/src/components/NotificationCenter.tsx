@@ -145,18 +145,18 @@ export function NotificationBell({
         <div
           className={`fixed sm:absolute top-14 sm:top-10 left-3 right-3 sm:left-auto sm:right-auto ${
             align === 'left' ? 'sm:left-0' : 'sm:right-0'
-          } sm:w-[380px] max-h-[75vh] flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl z-50 overflow-hidden animate-toast-in`}
+          } sm:w-[392px] max-h-[75vh] flex flex-col rounded-2xl ui-popover z-50 overflow-hidden`}
         >
           <div className="px-4 py-3 border-b border-[var(--border-default)] flex items-center justify-between gap-2 bg-[var(--bg-sidebar)]">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold">{t('notifications')}</span>
+              <span className="text-[13.5px] font-semibold tracking-[-0.01em]">{t('notifications')}</span>
               {unread > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent-soft)] text-[var(--accent-text)]">
                   {unread}
                 </span>
               )}
               {connected && (
-                <span className="inline-flex items-center gap-1 text-[10px] text-[var(--success)] font-medium">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[10px] text-[var(--success)] font-medium">
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse" />
                   {t('liveSync')}
                 </span>
@@ -283,9 +283,9 @@ export function LiveToastStack({ toasts, onDismiss, onOpen, onRespondInvite }: T
         return (
           <div
             key={n.id}
-            className="pointer-events-auto animate-toast-in rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden flex"
+            className="pointer-events-auto animate-toast-in rounded-xl ui-popover overflow-hidden flex"
           >
-            <div className="w-1 shrink-0" style={{ background: m.color }} />
+            <div className="w-1 shrink-0 rounded-l-xl" style={{ background: m.color }} />
             <div className="flex-1 p-3.5 min-w-0 space-y-2">
               <div className="flex items-start gap-2.5">
                 {n.actor_name ? (

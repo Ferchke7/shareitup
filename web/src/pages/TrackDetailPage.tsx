@@ -27,7 +27,7 @@ import {
 } from 'lucide-react'
 import { api, BundleStep, CalendarSettings, Note, ScheduleResult, TrackEvent, TrackItem, TrackSnapshot } from '../lib/api'
 import { useI18n } from '../i18n'
-import { Avatar, Badge, Modal, ProgressBar, ProgressRing } from '../components/UI'
+import { Avatar, Badge, Kbd, Modal, ProgressBar, ProgressRing } from '../components/UI'
 import { OutlineEditor } from '../components/OutlineEditor'
 
 type Tab = 'items' | 'docs' | 'schedule' | 'pace' | 'participants' | 'history'
@@ -1766,213 +1766,262 @@ export function TrackDetailPage({
         )}
       </div>
 
-      {/* Modal: Update Progress 0-100% + Attach Project Doc (Figma Screen 28) */}
+      {/* Modal: Tactile Obsidian Update Progress 0-100% */}
       {editItem && (
-        <Modal title={t('updateProgress')} subtitle={editItem.title} onClose={() => setEditItem(null)}>
-          <form onSubmit={saveProgress} className="space-y-4">
-            <div className="flex items-center gap-3">
-              <span className="text-sm text-[var(--text-secondary)]">{editItem.my_percent}%</span>
-              <span className="text-[var(--text-tertiary)]">→</span>
-              <span className="text-3xl font-bold text-[var(--accent)]">{pct}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={pct}
-              onChange={(e) => setPct(Number(e.target.value))}
-              className="w-full accent-[var(--accent)]"
-            />
-            <div className="grid grid-cols-5 gap-2">
-              {[0, 25, 50, 75, 100].map((v) => (
-                <button
-                  type="button"
-                  key={v}
-                  onClick={() => setPct(v)}
-                  className={`h-8 rounded-md text-xs font-medium border ${
-                    pct === v
-                      ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
-                      : 'border-[var(--border-default)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  {v}%
-                </button>
-              ))}
-            </div>
-
-            {bundle.length > 0 && (
-              <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] space-y-2">
-                <div className="text-xs font-semibold text-[var(--text-secondary)]">{t('what100Means')}</div>
-                {bundle.map((b, i) => (
-                  <label key={i} className="flex items-center justify-between text-xs cursor-pointer">
-                    <span className="flex items-center gap-2">
-                      <input type="checkbox" checked={b.done} onChange={() => toggleBundleStep(i)} />
-                      {b.label}
-                    </span>
-                    <span className="text-[var(--text-tertiary)]">{b.weight}%</span>
-                  </label>
-                ))}
+        <Modal
+          size="lg"
+          noBodyPadding
+          title={`${t('updateProgress')} · ${editItem.title}`}
+          badge={
+            pct !== editItem.my_percent ? (
+              <Badge tone={pct > editItem.my_percent ? 'success' : 'warning'}>
+                {pct > editItem.my_percent ? `+${pct - editItem.my_percent}%` : `${pct - editItem.my_percent}%`} delta
+              </Badge>
+            ) : undefined
+          }
+          onClose={() => setEditItem(null)}
+        >
+          <form onSubmit={saveProgress} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
+              {/* Big Tabular JetBrains Mono Delta + Quick Step Pills */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="text-sm font-mono text-[var(--text-tertiary)]">{editItem.my_percent}%</span>
+                  <span className="text-[var(--text-tertiary)]">→</span>
+                  <span className="text-3xl font-bold font-mono tracking-tight text-[var(--accent-text)]">{pct}%</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[0, 25, 50, 75, 100].map((v) => (
+                    <button
+                      type="button"
+                      key={v}
+                      onClick={() => setPct(v)}
+                      className={`h-7 px-2.5 rounded-lg text-xs font-mono font-medium border transition-colors ${
+                        pct === v
+                          ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent-text)]'
+                          : 'bg-[var(--bg-subtle)]/70 border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {v}%
+                    </button>
+                  ))}
+                </div>
               </div>
-            )}
 
-            {/* Attach Project Document */}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-medium text-[var(--text-secondary)]">{t('attachDoc')}</label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = editItem
-                    setEditItem(null)
-                    setShowNewDoc({ itemId: target.id, itemTitle: target.title })
-                  }}
-                  className="text-xs text-[var(--accent)] hover:underline"
-                >
-                  + {t('newDocHere')}
-                </button>
-              </div>
-              <select
-                value={attachedNoteId}
-                onChange={(e) => setAttachedNoteId(e.target.value)}
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs"
-              >
-                <option value="">None</option>
-                {trackDocs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title} (rev #{d.latest_rev_num || 1} · +{d.last_added}/-{d.last_removed})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('actualHours')}</label>
               <input
-                type="number"
-                step="0.5"
-                min="0"
-                value={actualHrs}
-                onChange={(e) => setActualHrs(e.target.value)}
-                placeholder="1.5"
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                type="range"
+                min={0}
+                max={100}
+                value={pct}
+                onChange={(e) => setPct(Number(e.target.value))}
+                className="w-full h-2 cursor-pointer"
               />
+
+              {bundle.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-default)] space-y-2.5">
+                  <div className="ui-section-label">{t('what100Means')}</div>
+                  {bundle.map((b, i) => (
+                    <label key={i} className="flex items-center justify-between text-xs cursor-pointer gap-3">
+                      <span className={`flex items-center gap-2 ${b.done ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
+                        <input type="checkbox" checked={b.done} onChange={() => toggleBundleStep(i)} />
+                        {b.label}
+                      </span>
+                      <span className={`font-mono text-[11px] ${b.done ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]'}`}>
+                        {b.weight}%
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {/* Attach Project Document + Hours */}
+              <div className="grid sm:grid-cols-[1fr_130px] gap-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block">{t('attachDoc')}</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = editItem
+                        setEditItem(null)
+                        setShowNewDoc({ itemId: target.id, itemTitle: target.title })
+                      }}
+                      className="text-[11px] font-medium text-[var(--accent-text)] hover:underline"
+                    >
+                      + {t('newDocHere')}
+                    </button>
+                  </div>
+                  <select
+                    value={attachedNoteId}
+                    onChange={(e) => setAttachedNoteId(e.target.value)}
+                    className="w-full h-9 px-3 text-xs"
+                  >
+                    <option value="">None</option>
+                    {trackDocs.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.title} (rev #{d.latest_rev_num || 1} · +{d.last_added}/-{d.last_removed})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block mb-1">{t('actualHours')}</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={actualHrs}
+                    onChange={(e) => setActualHrs(e.target.value)}
+                    placeholder="1.5h"
+                    className="w-full h-9 px-3 text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block mb-1">{t('whatLearned')}</label>
+                <textarea
+                  rows={2}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="Short note on what clicked or what’s next…"
+                  className="w-full p-2.5 text-sm"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('whatLearned')}</label>
-              <textarea
-                rows={2}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditItem(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
+
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditItem(null)}
+                className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+              >
                 {t('cancel')}
               </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">
-                {t('saveChange')} ({editItem.my_percent}% → {pct}%)
+              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <span>
+                  {t('saveChange')} ({pct}%)
+                </span>
+                <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
               </button>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* Modal: Add Subject or Jira Task */}
+      {/* Modal: Borderless Obsidian Add Subject or Jira Task */}
       {showAdd && (
-        <Modal title={t('addItem')} onClose={() => setShowAdd(false)}>
-          <form onSubmit={addItem} className="space-y-3.5">
-            {/* Mode Selector */}
-            <div className="grid grid-cols-2 gap-2">
+        <Modal
+          size="lg"
+          noBodyPadding
+          eyebrow={
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-default)] gap-0.5">
               <button
                 type="button"
                 onClick={() => setNewMode('shared_progress')}
-                className={`p-3 rounded-lg border text-left transition-colors ${
+                className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   newMode === 'shared_progress'
-                    ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
-                    : 'bg-[var(--bg-surface)] border-[var(--border-default)]'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent)]/60'
+                    : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <Users size={14} className="text-[var(--accent)]" /> {t('modeShared')}
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">Everyone studies &amp; tracks 0–100%</div>
+                <Users size={12} /> {t('modeShared')}
               </button>
               <button
                 type="button"
                 onClick={() => setNewMode('assigned_task')}
-                className={`p-3 rounded-lg border text-left transition-colors ${
+                className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   newMode === 'assigned_task'
-                    ? 'bg-[var(--purple-soft)] border-[var(--purple)]'
-                    : 'bg-[var(--bg-surface)] border-[var(--border-default)]'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent)]/60'
+                    : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <Briefcase size={14} className="text-[var(--purple)]" /> {t('modeTask')}
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">Assign / Claim + Jira status</div>
+                <Briefcase size={12} /> {t('modeTask')}
               </button>
             </div>
+          }
+          onClose={() => setShowAdd(false)}
+        >
+          <form onSubmit={addItem} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
+              <input
+                required
+                autoFocus
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="e.g. Chapter 3: Select & Timeouts"
+                className="w-full ui-composer-title text-[var(--text-primary)]"
+              />
+              <textarea
+                rows={2}
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                placeholder="Add scope, chapters, or [[wikilink]] notes…"
+                className="w-full p-2.5 text-sm"
+              />
 
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
-              <input required value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Chapter 3: Select & Timeouts" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('description')}</label>
-              <textarea rows={2} value={newDesc} onChange={(e) => setNewDesc(e.target.value)} className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-            </div>
+              {newMode === 'assigned_task' && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block mb-1">{t('assignee')}</label>
+                    <select value={newAssigneeId} onChange={(e) => setNewAssigneeId(e.target.value)} className="w-full h-9 px-2.5 text-xs">
+                      <option value="">{t('unassigned')}</option>
+                      {snap.participants.map((p) => (
+                        <option key={p.user_id} value={p.user_id}>{p.user_name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block mb-1">Priority</label>
+                    <select value={newPriority} onChange={(e) => setNewPriority(Number(e.target.value))} className="w-full h-9 px-2.5 text-xs">
+                      <option value={1}>P1 · High</option>
+                      <option value={2}>P2 · Normal</option>
+                      <option value={3}>P3 · Low</option>
+                    </select>
+                  </div>
+                </div>
+              )}
 
-            {newMode === 'assigned_task' && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('assignee')}</label>
-                  <select value={newAssigneeId} onChange={(e) => setNewAssigneeId(e.target.value)} className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
-                    <option value="">{t('unassigned')}</option>
-                    {snap.participants.map((p) => (
-                      <option key={p.user_id} value={p.user_id}>{p.user_name}</option>
+                  <label className="block mb-1">Group</label>
+                  <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="Core" className="w-full h-9 px-3 text-xs" />
+                </div>
+                <div>
+                  <label className="block mb-1">Size ({unitLabel})</label>
+                  <input type="number" step="0.5" value={newUnits} onChange={(e) => setNewUnits(e.target.value)} className="w-full h-9 px-3 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block mb-1">Est. hours</label>
+                  <input type="number" step="0.5" value={newHours} onChange={(e) => setNewHours(e.target.value)} className="w-full h-9 px-3 text-xs font-mono" />
+                </div>
+              </div>
+
+              {snap.items.length > 0 && (
+                <div>
+                  <label className="block mb-1">Depends on (optional)</label>
+                  <select value={newDep} onChange={(e) => setNewDep(e.target.value)} className="w-full h-9 px-3 text-xs">
+                    <option value="">None</option>
+                    {snap.items.map((x) => (
+                      <option key={x.id} value={x.id}>{x.title}</option>
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Priority</label>
-                  <select value={newPriority} onChange={(e) => setNewPriority(Number(e.target.value))} className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
-                    <option value={1}>High</option>
-                    <option value={2}>Normal</option>
-                    <option value={3}>Low</option>
-                  </select>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Group</label>
-                <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Size ({unitLabel})</label>
-                <input type="number" step="0.5" value={newUnits} onChange={(e) => setNewUnits(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Est. hours</label>
-                <input type="number" step="0.5" value={newHours} onChange={(e) => setNewHours(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-              </div>
+              )}
             </div>
-            {snap.items.length > 0 && (
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Depends on (optional)</label>
-                <select value={newDep} onChange={(e) => setNewDep(e.target.value)} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
-                  <option value="">None</option>
-                  {snap.items.map((x) => (
-                    <option key={x.id} value={x.id}>{x.title}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAdd(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+              >
+                {t('cancel')}
+              </button>
+              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <span>{t('create')}</span>
+                <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
+              </button>
             </div>
           </form>
         </Modal>
@@ -1980,65 +2029,159 @@ export function TrackDetailPage({
 
       {/* Modal: New Project Doc */}
       {showNewDoc && (
-        <Modal title={t('newDocHere')} subtitle={showNewDoc.itemTitle || snap.track.title} onClose={() => setShowNewDoc(null)}>
-          <form onSubmit={createProjectDoc} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
-              <input required value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="Channel axioms & nil channels" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+        <Modal
+          noBodyPadding
+          eyebrow={
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+              <FileText size={13} className="text-[var(--accent-text)]" />
+              <span>{t('newDocHere')}</span>
+              <span className="text-[var(--text-tertiary)]">·</span>
+              <span className="text-[var(--text-primary)] truncate max-w-[200px]">{showNewDoc.itemTitle || snap.track.title}</span>
+            </span>
+          }
+          onClose={() => setShowNewDoc(null)}
+        >
+          <form onSubmit={createProjectDoc} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
+              <input
+                required
+                autoFocus
+                value={docTitle}
+                onChange={(e) => setDocTitle(e.target.value)}
+                placeholder="Channel axioms & nil channels…"
+                className="w-full ui-composer-title text-[var(--text-primary)]"
+              />
+              <div className="space-y-1.5">
+                <div className="ui-section-label">Visibility</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['track', 'Track', 'Shared with track'],
+                      ['team', 'Team', 'Whole workspace'],
+                      ['private', 'Private', 'Only me'],
+                    ] as const
+                  ).map(([val, lbl, sub]) => {
+                    const active = docVis === val
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setDocVis(val)}
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
+                          active
+                            ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                            : 'bg-[var(--bg-subtle)]/60 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className={`text-xs font-semibold ${active ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>{lbl}</div>
+                        <div className="text-[10.5px] text-[var(--text-tertiary)] mt-0.5">{sub}</div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Visibility</label>
-              <select value={docVis} onChange={(e) => setDocVis(e.target.value as 'track' | 'team' | 'private')} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
-                <option value="track">Shared with Track</option>
-                <option value="team">Shared with Whole Team</option>
-                <option value="private">Private (only me)</option>
-              </select>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNewDoc(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNewDoc(null)}
+                className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+              >
+                {t('cancel')}
+              </button>
+              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <span>{t('create')}</span>
+                <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
+              </button>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* Modal: Invite to Track (with 3-Role Selection!) */}
+      {/* Modal: Invite to Track (Tactile 3-Role Cards) */}
       {showInvite && (
-        <Modal title={t('invite')} subtitle={snap.track.title} onClose={() => setShowInvite(false)}>
-          <form onSubmit={sendInvite} className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('username')}</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[var(--text-tertiary)] select-none">@</span>
-                <input
-                  required
-                  type="text"
-                  value={invEmail}
-                  onChange={(e) => setInvEmail(e.target.value.replace(/^@+/, ''))}
-                  placeholder="teammate (или email)"
-                  className="w-full h-9 pl-7 pr-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+        <Modal
+          size="lg"
+          noBodyPadding
+          title={`${t('invite')} · ${snap.track.title}`}
+          onClose={() => setShowInvite(false)}
+        >
+          <form onSubmit={sendInvite} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
+              <div>
+                <label className="block mb-1.5">{t('username')}</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-mono text-[var(--accent-text)] select-none">@</span>
+                  <input
+                    required
+                    autoFocus
+                    type="text"
+                    value={invEmail}
+                    onChange={(e) => setInvEmail(e.target.value.replace(/^@+/, ''))}
+                    placeholder="teammate (или email)"
+                    className="w-full h-10 pl-8 pr-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="ui-section-label">Роль участника / Role</div>
+                <div className={`grid ${isAdmin ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2`}>
+                  {(
+                    [
+                      ['editor', t('roleEditor'), 'Edit items, 0–100% & vault docs', true],
+                      ['admin', t('roleAdmin'), 'Manage plan, deadlines & roles', isAdmin],
+                      ['guest', t('roleGuest'), 'Read-only vault & progress view', true],
+                    ] as const
+                  )
+                    .filter(([, , , show]) => show)
+                    .map(([roleKey, roleTitle, roleDesc]) => {
+                      const active = invRole === roleKey
+                      return (
+                        <button
+                          key={roleKey}
+                          type="button"
+                          onClick={() => setInvRole(roleKey)}
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            active
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                              : 'bg-[var(--bg-subtle)]/60 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <div className={`text-xs font-semibold ${active ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>
+                            {roleTitle}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-tertiary)] mt-1 leading-snug">{roleDesc}</div>
+                        </button>
+                      )
+                    })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block mb-1">Message (optional)</label>
+                <textarea
+                  rows={2}
+                  value={invMsg}
+                  onChange={(e) => setInvMsg(e.target.value)}
+                  placeholder="Let’s tackle this track together…"
+                  className="w-full p-2.5 text-sm"
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Роль участника / Role</label>
-              <select
-                value={invRole}
-                onChange={(e) => setInvRole(e.target.value as 'admin' | 'editor' | 'guest')}
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowInvite(false)}
+                className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium"
               >
-                <option value="editor">{t('roleEditor')} — может редактировать темы, прогресс и документы</option>
-                {isAdmin && <option value="admin">{t('roleAdmin')} — полное управление треком и ролями</option>}
-                <option value="guest">{t('roleGuest')} — только просмотр и копирование базы знаний</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Message</label>
-              <textarea rows={2} value={invMsg} onChange={(e) => setInvMsg(e.target.value)} className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowInvite(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('invite')}</button>
+                {t('cancel')}
+              </button>
+              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <span>{t('invite')}</span>
+                <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
+              </button>
             </div>
           </form>
         </Modal>

@@ -1,22 +1,28 @@
 import React, { useEffect, useState } from 'react'
-import { Folder, FileText, Plus, Download, History, Pencil, Trash2, Search, Terminal, Lock } from 'lucide-react'
+import { Folder, FileText, Plus, Download, History, Pencil, Trash2, Search, Terminal, Lock, Sparkles } from 'lucide-react'
 import { api, Note, NoteCategory } from '../lib/api'
 import { useI18n } from '../i18n'
-import { Avatar, Badge, Modal } from '../components/UI'
+import { Avatar, Badge, Kbd, Modal } from '../components/UI'
 import { OutlineEditor } from '../components/OutlineEditor'
 
-const CATEGORY_COLORS = ['#0b6bde', '#7c4ddb', '#14a44d', '#d98a00', '#dc2626', '#0ea5e9', '#db2777', '#64748b']
+const CATEGORY_COLORS = ['#8b5cf6', '#38bdf8', '#34d399', '#fbbf24', '#f87171', '#6366f1', '#ec4899', '#64748b']
 
 const DOC_TEMPLATES = {
-  blank: {
-    label: 'Стандартная заметка / Standard note',
-    md: `## Обзор / Overview\n\nЗаписывайте сюда ключевые идеи и связывайте документы через [[Название документа]].\n\n- [ ] Ключевой пункт 1\n- [ ] Ключевой пункт 2\n`,
-  },
   bash: {
+    title: 'Bash & Recon',
+    desc: 'Commands, flags & findings',
     label: 'Шпаргалка Bash / Команды (Pentest & Dev)',
     md: `## Цель / Target\n\nКороткое описание задачи, хоста или инструмента.\n\n## Команды / Recon & Setup\n\n\`\`\`bash\n# Пример: быстрый скан портов\nnmap -sC -sV -oN scan.txt 10.10.10.10\n\`\`\`\n\n\`\`\`bash\n# Пример: перебор директорий\nffuf -u http://target/FUZZ -w /usr/share/wordlists/dirb/common.txt\n\`\`\`\n\n## Находки и выводы\n\n- [ ] Что сработало и почему\n- [ ] Что проверить дальше\n`,
   },
+  blank: {
+    title: 'Standard Note',
+    desc: 'Clean prose + [[wikilinks]]',
+    label: 'Стандартная заметка / Standard note',
+    md: `## Обзор / Overview\n\nЗаписывайте сюда ключевые идеи и связывайте документы через [[Название документа]].\n\n- [ ] Ключевой пункт 1\n- [ ] Ключевой пункт 2\n`,
+  },
   study: {
+    title: 'Study Summary',
+    desc: 'Key idea, code & team Q&A',
     label: 'Конспект по теме / Study summary',
     md: `## Главная идея\n\n1–2 предложения своими словами.\n\n## Примеры и практика\n\n\`\`\`bash\n# Команда или фрагмент кода\n\`\`\`\n\n## Вопросы команде\n\n- [ ] Разобрать на созвоне\n`,
   },
@@ -373,27 +379,83 @@ export function LibraryAndEditorPage({
         </div>
       </div>
 
-      {/* Modal: New Document */}
+      {/* Modal: Borderless Obsidian "New Note" Vault Composer */}
       {showNew && (
-        <Modal title={t('newNote')} onClose={() => setShowNew(false)}>
-          <form onSubmit={createNote} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
+        <Modal
+          size="lg"
+          noBodyPadding
+          eyebrow={
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+              <Folder size={13} className="text-[var(--accent-text)]" />
+              <span>Vault</span>
+              <span className="text-[var(--text-tertiary)]">›</span>
+              <span className="text-[var(--text-primary)]">{newCol || categories[0]?.name || 'Engineering'}</span>
+            </span>
+          }
+          badge={<Badge tone="success">Live Yjs</Badge>}
+          onClose={() => setShowNew(false)}
+        >
+          <form onSubmit={createNote} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
               <input
                 required
+                autoFocus
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Напр.: Nmap & Recon шпаргалка"
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                placeholder="Untitled note… e.g. Nmap & Recon Cheatsheet"
+                className="w-full ui-composer-title text-[var(--text-primary)]"
               />
+
+              {/* Starter Blueprint Cards */}
+              <div className="space-y-2">
+                <div className="ui-section-label">Starter Blueprint</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['bash', Terminal],
+                      ['blank', FileText],
+                      ['study', Sparkles],
+                    ] as [keyof typeof DOC_TEMPLATES, React.ComponentType<{ size?: number; className?: string }>][]
+                  ).map(([k, Icon]) => {
+                    const active = newTemplate === k
+                    const tpl = DOC_TEMPLATES[k]
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setNewTemplate(k)}
+                        className={`p-3 rounded-xl border text-left transition-all ${
+                          active
+                            ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]'
+                            : 'bg-[var(--bg-subtle)]/60 border-[var(--border-default)] hover:border-[var(--border-strong)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <div className={`flex items-center gap-1.5 text-xs font-semibold ${active ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>
+                          <Icon size={13} />
+                          <span>{tpl.title}</span>
+                        </div>
+                        <div className="text-[11px] text-[var(--text-tertiary)] mt-1 leading-snug">{tpl.desc}</div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Instant Markdown Skeleton Preview */}
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-app)] px-3.5 py-2.5">
+                <pre className="text-[11.5px] leading-relaxed font-mono text-[var(--text-secondary)] whitespace-pre-wrap line-clamp-5 m-0">
+                  {DOC_TEMPLATES[newTemplate].md.trim()}
+                </pre>
+              </div>
             </div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Категория / Category</label>
+
+            {/* Flush Obsidian Footer Bar */}
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
                 <select
                   value={newCol}
                   onChange={(e) => setNewCol(e.target.value)}
-                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                  className="h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.name}>
@@ -401,83 +463,83 @@ export function LibraryAndEditorPage({
                     </option>
                   ))}
                 </select>
+                <Badge tone="neutral">{newCol === 'My drafts' ? 'Private' : 'Team'}</Badge>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Шаблон / Template</label>
-                <select
-                  value={newTemplate}
-                  onChange={(e) => setNewTemplate(e.target.value as keyof typeof DOC_TEMPLATES)}
-                  className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNew(false)}
+                  className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)]"
                 >
-                  {(Object.keys(DOC_TEMPLATES) as (keyof typeof DOC_TEMPLATES)[]).map((k) => (
-                    <option key={k} value={k}>
-                      {DOC_TEMPLATES[k].label}
-                    </option>
-                  ))}
-                </select>
+                  {t('cancel')}
+                </button>
+                <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                  <span>{t('create')}</span>
+                  <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
+                </button>
               </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNew(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
-                {t('cancel')}
-              </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* Modal: Create / Edit Custom Category */}
+      {/* Modal: Create / Edit Vault Category */}
       {catModal && (
         <Modal
-          title={catModal.mode === 'edit' ? 'Редактировать категорию' : t('newCategory')}
-          subtitle="Создайте раздел общей базы знаний команды (например: Pentest, Linux / Bash, Сети, Web)"
+          noBodyPadding
+          eyebrow={
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+              <Folder size={13} style={{ color: catColor }} />
+              <span>{catModal.mode === 'edit' ? 'Редактировать категорию' : t('newCategory')}</span>
+            </span>
+          }
           onClose={() => setCatModal(null)}
         >
-          <form onSubmit={saveCategory} className="space-y-4">
-            {catErr && <div className="p-2.5 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-xs">{catErr}</div>}
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Название категории</label>
+          <form onSubmit={saveCategory} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
+              {catErr && <div className="p-2.5 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-xs">{catErr}</div>}
               <input
                 required
                 autoFocus
                 value={catName}
                 onChange={(e) => setCatName(e.target.value)}
-                placeholder="Напр.: Pentest / Bash"
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                placeholder="Pentest & Red Team…"
+                className="w-full ui-composer-title text-[var(--text-primary)]"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Короткое описание (необязательно)</label>
               <input
                 value={catDesc}
                 onChange={(e) => setCatDesc(e.target.value)}
-                placeholder="Команды, чеклисты, конспекты по сетям и CTF"
-                className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
+                placeholder="Команды, чеклисты, конспекты по сетям и CTF (необязательно)"
+                className="w-full h-9 px-3 text-xs"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Цвет папки</label>
-              <div className="flex items-center gap-2 flex-wrap">
-                {CATEGORY_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setCatColor(hex)}
-                    className={`w-6 h-6 rounded-full transition-transform ${
-                      catColor === hex ? 'ring-2 ring-offset-2 ring-[var(--text-primary)] scale-110' : 'hover:scale-105'
-                    }`}
-                    style={{ background: hex }}
-                  />
-                ))}
+              <div className="space-y-2">
+                <div className="ui-section-label">Цвет папки</div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {CATEGORY_COLORS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setCatColor(hex)}
+                      className={`w-6 h-6 rounded-full transition-transform ${
+                        catColor === hex ? 'ring-2 ring-offset-2 ring-offset-[var(--bg-surface)] ring-[var(--text-primary)] scale-110' : 'hover:scale-105'
+                      }`}
+                      style={{ background: hex }}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setCatModal(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCatModal(null)}
+                className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+              >
                 {t('cancel')}
               </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">
-                {catModal.mode === 'edit' ? t('save') : t('create')}
+              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <span>{catModal.mode === 'edit' ? t('save') : t('create')}</span>
+                <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
               </button>
             </div>
           </form>

@@ -16,10 +16,11 @@ import {
   PanelLeft,
   Search,
   FileText,
+  Sparkles,
 } from 'lucide-react'
 import { api, AppNotification, Note, ProgressChange, Team, Track, TrackInvite, User } from './lib/api'
 import { Locale, useI18n } from './i18n'
-import { Avatar, Badge, LangSwitcher, Modal, ProgressBar, ProgressRing } from './components/UI'
+import { Avatar, Badge, Kbd, LangSwitcher, Modal, ProgressBar, ProgressRing } from './components/UI'
 import { LiveToastStack, NotificationBell, playNotificationChime } from './components/NotificationCenter'
 import { AuthPage } from './pages/AuthPage'
 import { TrackDetailPage } from './pages/TrackDetailPage'
@@ -34,7 +35,7 @@ export default function App() {
   const { t, setLocale } = useI18n()
   const [user, setUser] = useState<User | null>(null)
   const [booted, setBooted] = useState(false)
-  const [dark, setDark] = useState(() => localStorage.getItem('shareitup_theme') === 'dark')
+  const [dark, setDark] = useState(() => localStorage.getItem('shareitup_theme') !== 'light')
 
   const [teams, setTeams] = useState<Team[]>([])
   const [teamId, setTeamId] = useState('')
@@ -53,6 +54,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQ, setSearchQ] = useState('')
+  const [searchScope, setSearchScope] = useState<'all' | 'notes' | 'tracks'>('all')
   const [searchNotes, setSearchNotes] = useState<Note[]>([])
 
   // Real-time notifications & SSE live stream state
@@ -824,116 +826,291 @@ export default function App() {
         </nav>
       </div>
 
-      {/* Modal: New Track */}
+      {/* Modal: Borderless Obsidian New Track Composer */}
       {showNewTrack && (
-        <Modal title={t('createTrackTitle')} onClose={() => setShowNewTrack(false)}>
-          <form onSubmit={createTrack} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
-              <input required value={trTitle} onChange={(e) => setTrTitle(e.target.value)} placeholder="Go Concurrency Deep Dive" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('description')}</label>
-              <textarea rows={2} value={trDesc} onChange={(e) => setTrDesc(e.target.value)} className="w-full p-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('trackType')}</label>
-                <select value={trKind} onChange={(e) => setTrKind(e.target.value as 'together' | 'individual' | 'tasks')} className="w-full h-9 px-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
-                  <option value="together">{t('together')}</option>
-                  <option value="individual">{t('individual')}</option>
-                  <option value="tasks">{t('tasks')}</option>
-                </select>
+        <Modal
+          size="lg"
+          noBodyPadding
+          eyebrow={
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+              <Layers size={13} className="text-[var(--accent-text)]" />
+              <span>{t('createTrackTitle')}</span>
+            </span>
+          }
+          onClose={() => setShowNewTrack(false)}
+        >
+          <form onSubmit={createTrack} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
+              <input
+                required
+                autoFocus
+                value={trTitle}
+                onChange={(e) => setTrTitle(e.target.value)}
+                placeholder="Go Concurrency Deep Dive…"
+                className="w-full ui-composer-title text-[var(--text-primary)]"
+              />
+              <textarea
+                rows={2}
+                value={trDesc}
+                onChange={(e) => setTrDesc(e.target.value)}
+                placeholder="Goal, chapters, or shared team milestones…"
+                className="w-full p-2.5 text-sm"
+              />
+
+              {/* Segmented Track Type Selector */}
+              <div className="space-y-1.5">
+                <div className="ui-section-label">{t('trackType')}</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['together', t('together'), 'Shared 0–100%'],
+                      ['individual', t('individual'), 'Personal pace'],
+                      ['tasks', t('tasks'), 'Assign & claim'],
+                    ] as const
+                  ).map(([val, lbl, sub]) => {
+                    const active = trKind === val
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setTrKind(val)}
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
+                          active
+                            ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                            : 'bg-[var(--bg-subtle)]/60 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className={`text-xs font-semibold ${active ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>{lbl}</div>
+                        <div className="text-[10.5px] text-[var(--text-tertiary)] mt-0.5">{sub}</div>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('planningUnit')}</label>
-                <select value={trUnit} onChange={(e) => setTrUnit(e.target.value as 'hours' | 'pages' | 'lectures' | 'problems')} className="w-full h-9 px-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
-                  <option value="pages">{t('unitPages')}</option>
-                  <option value="lectures">{t('unitLectures')}</option>
-                  <option value="problems">{t('unitProblems')}</option>
-                  <option value="hours">{t('unitHours')}</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('dueDate')}</label>
-                <input type="date" value={trDue} onChange={(e) => setTrDue(e.target.value)} className="w-full h-9 px-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block mb-1">{t('planningUnit')}</label>
+                  <select value={trUnit} onChange={(e) => setTrUnit(e.target.value as 'hours' | 'pages' | 'lectures' | 'problems')} className="w-full h-9 px-2.5 text-xs">
+                    <option value="pages">{t('unitPages')}</option>
+                    <option value="lectures">{t('unitLectures')}</option>
+                    <option value="problems">{t('unitProblems')}</option>
+                    <option value="hours">{t('unitHours')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block mb-1">{t('dueDate')}</label>
+                  <input type="date" value={trDue} onChange={(e) => setTrDue(e.target.value)} className="w-full h-9 px-2.5 text-xs" />
+                </div>
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewTrack(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNewTrack(false)}
+                className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+              >
+                {t('cancel')}
+              </button>
+              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <span>{t('create')}</span>
+                <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
+              </button>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* Modal: Global Search (⌘K / Ctrl+K) */}
-      {searchOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-20 p-4" onClick={() => setSearchOpen(false)}>
-          <div className="w-full max-w-xl rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="px-4 h-12 border-b border-[var(--border-default)] flex items-center gap-2.5">
-              <Search size={16} className="text-[var(--accent)]" />
-              <input
-                autoFocus
-                value={searchQ}
-                onChange={(e) => setSearchQ(e.target.value)}
-                placeholder={t('quickSearch')}
-                className="flex-1 bg-transparent text-sm outline-none"
-              />
-              <kbd className="px-1.5 py-0.5 rounded border border-[var(--border-default)] text-[10px] text-[var(--text-tertiary)]">ESC</kbd>
-            </div>
-            <div className="max-h-80 overflow-y-auto p-2 space-y-2">
-              {tracks.filter((tr) => tr.title.toLowerCase().includes(searchQ.toLowerCase())).length > 0 && (
+      {/* Modal: Obsidian ⌘K Quick Switcher & Command Palette */}
+      {searchOpen && (() => {
+        const filteredTracks = tracks.filter((tr) => tr.title.toLowerCase().includes(searchQ.toLowerCase()))
+        const showTracks = searchScope === 'all' || searchScope === 'tracks'
+        const showNotes = searchScope === 'all' || searchScope === 'notes'
+        return (
+          <div className="fixed inset-0 z-50 flex items-start justify-center ui-overlay pt-[10vh] p-4" onClick={() => setSearchOpen(false)}>
+            <div
+              className="w-full max-w-[600px] rounded-2xl ui-modal overflow-hidden flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Search Bar */}
+              <div className="px-4 sm:px-5 h-13 flex items-center gap-3">
+                <Search size={16} className="text-[var(--accent-text)] shrink-0" />
+                <input
+                  autoFocus
+                  value={searchQ}
+                  onChange={(e) => setSearchQ(e.target.value)}
+                  placeholder={`${t('quickSearch')} · notes, tracks, commands…`}
+                  className="flex-1 bg-transparent !border-0 !shadow-none !p-0 text-[15px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+                />
+                <Kbd>ESC</Kbd>
+              </div>
+
+              {/* Scope Filter Pills */}
+              <div className="px-4 sm:px-5 pb-3 border-b border-[var(--border-default)] flex items-center gap-1.5 flex-wrap">
+                {(
+                  [
+                    ['all', `All · ${filteredTracks.length + searchNotes.length}`],
+                    ['notes', `${t('notes')} · ${searchNotes.length}`],
+                    ['tracks', `${t('tracks')} · ${filteredTracks.length}`],
+                  ] as const
+                ).map(([sc, lbl]) => (
+                  <button
+                    key={sc}
+                    type="button"
+                    onClick={() => setSearchScope(sc)}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors ${
+                      searchScope === sc
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] ring-1 ring-[var(--accent)]/50'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              {/* Results List */}
+              <div className="max-h-[360px] overflow-y-auto p-2 space-y-2">
+                {showNotes && (
+                  <div>
+                    <div className="px-2.5 py-1 ui-section-label">Vault {t('notes')}</div>
+                    {searchNotes.length === 0 ? (
+                      <div className="px-3 py-2.5 text-xs text-[var(--text-tertiary)]">No matching documents</div>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {searchNotes.slice(0, 8).map((n, idx) => (
+                          <button
+                            key={n.id}
+                            onClick={() => {
+                              setSearchOpen(false)
+                              setOpenNoteId(n.id)
+                              go('library')
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-left text-[13px] transition-colors group ${
+                              idx === 0 && searchQ
+                                ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/40'
+                                : 'hover:bg-[var(--accent-soft)]/70'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <FileText size={14} className="text-[var(--accent-text)] shrink-0" />
+                              <span className="font-medium text-[var(--text-primary)] truncate">{n.title}</span>
+                              <span className="text-[11px] text-[var(--text-tertiary)] truncate hidden sm:inline">
+                                {n.item_title || n.collection}
+                              </span>
+                            </span>
+                            <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)] shrink-0">
+                              ↵ Open
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {showTracks && filteredTracks.length > 0 && (
+                  <div>
+                    <div className="px-2.5 py-1 ui-section-label">{t('tracks')}</div>
+                    <div className="space-y-0.5">
+                      {filteredTracks.map((tr) => (
+                        <button
+                          key={tr.id}
+                          onClick={() => { setSearchOpen(false); openTrack(tr.id) }}
+                          className="w-full px-3 py-2 rounded-xl hover:bg-[var(--accent-soft)]/70 flex items-center justify-between gap-3 text-left text-[13px] transition-colors group"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Layers size={14} className="text-[var(--success)] shrink-0" />
+                            <span className="font-medium text-[var(--text-primary)] truncate">{tr.title}</span>
+                            <span className="text-[11px] font-mono text-[var(--text-tertiary)]">{tr.my_progress}%</span>
+                          </span>
+                          <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)] shrink-0">
+                            ↵ Jump
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick Actions */}
                 <div>
-                  <div className="px-2 py-1 text-[10px] font-semibold uppercase text-[var(--text-tertiary)]">{t('tracks')}</div>
-                  {tracks
-                    .filter((tr) => tr.title.toLowerCase().includes(searchQ.toLowerCase()))
-                    .map((tr) => (
-                      <button
-                        key={tr.id}
-                        onClick={() => { setSearchOpen(false); openTrack(tr.id) }}
-                        className="w-full px-3 py-2 rounded-lg hover:bg-[var(--accent-soft)] flex items-center justify-between text-left text-sm"
-                      >
-                        <span className="flex items-center gap-2"><Layers size={14} className="text-[var(--accent)]" /> {tr.title}</span>
-                        <span className="text-xs text-[var(--text-tertiary)]">{tr.my_progress}%</span>
-                      </button>
-                    ))}
-                </div>
-              )}
-              <div>
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase text-[var(--text-tertiary)]">{t('notes')}</div>
-                {searchNotes.length === 0 ? (
-                  <div className="px-3 py-3 text-xs text-[var(--text-tertiary)]">No matching documents</div>
-                ) : (
-                  searchNotes.slice(0, 8).map((n) => (
+                  <div className="px-2.5 py-1 ui-section-label">Quick Actions</div>
+                  <div className="space-y-0.5">
                     <button
-                      key={n.id}
                       onClick={() => {
                         setSearchOpen(false)
-                        setOpenNoteId(n.id)
-                        go('library')
+                        setShowNewTrack(true)
                       }}
-                      className="w-full px-3 py-2 rounded-lg hover:bg-[var(--accent-soft)] flex items-center justify-between text-left text-sm"
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[var(--accent-soft)]/70 flex items-center justify-between text-left text-[13px] transition-colors group"
                     >
-                      <span className="flex items-center gap-2 truncate"><FileText size={14} className="text-[var(--accent)] shrink-0" /> <span className="truncate">{n.title}</span></span>
-                      <Badge tone="neutral">{n.item_title || n.collection}</Badge>
+                      <span className="flex items-center gap-2.5">
+                        <Sparkles size={14} className="text-[var(--accent-text)]" />
+                        <span className="font-medium text-[var(--text-primary)]">{t('newTrack')}</span>
+                      </span>
+                      <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)]">Action</span>
                     </button>
-                  ))
-                )}
+                    <button
+                      onClick={() => {
+                        setSearchOpen(false)
+                        go('graph')
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[var(--accent-soft)]/70 flex items-center justify-between text-left text-[13px] transition-colors group"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Share2 size={14} className="text-[var(--wikilink)]" />
+                        <span className="font-medium text-[var(--text-primary)]">{t('graph')}</span>
+                      </span>
+                      <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)]">Vault</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Keyboard Footer */}
+              <div className="px-4 py-2.5 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5"><Kbd>↵</Kbd> Open</span>
+                  <span className="inline-flex items-center gap-1.5"><Kbd>⌘K</Kbd> Toggle</span>
+                </div>
+                <span className="font-mono text-[10.5px]">ShareItUp Vault</span>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
-      {/* Modal: New Team */}
+      {/* Modal: Borderless New Team */}
       {showNewTeam && (
-        <Modal title={t('createTeam')} onClose={() => setShowNewTeam(false)}>
-          <form onSubmit={createTeam} className="space-y-4">
-            <input required value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="Algo Club" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNewTeam(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+        <Modal
+          noBodyPadding
+          eyebrow={<span className="font-medium text-[var(--text-secondary)]">{t('createTeam')}</span>}
+          onClose={() => setShowNewTeam(false)}
+        >
+          <form onSubmit={createTeam} className="flex flex-col">
+            <div className="px-5 sm:px-6 pt-5 pb-5">
+              <input
+                required
+                autoFocus
+                value={teamName}
+                onChange={(e) => setTeamName(e.target.value)}
+                placeholder="Algo Club, SecOps Vault…"
+                className="w-full ui-composer-title text-[var(--text-primary)]"
+              />
+            </div>
+            <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNewTeam(false)}
+                className="h-8 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+              >
+                {t('cancel')}
+              </button>
+              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <span>{t('create')}</span>
+                <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
+              </button>
             </div>
           </form>
         </Modal>
