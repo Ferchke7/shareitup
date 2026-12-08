@@ -102,6 +102,7 @@ function OutlineEditorInner({
   const [savedToast, setSavedToast] = useState('')
   const [showSlash, setShowSlash] = useState(false)
   const [serifMode, setSerifMode] = useState(() => localStorage.getItem('shareitup_serif') === '1')
+  const [propsOpen, setPropsOpen] = useState(true)
 
   // Real-time collaboration state
   const [collabStatus, setCollabStatus] = useState<CollabStatus>('connecting')
@@ -885,41 +886,6 @@ function OutlineEditorInner({
             {/* Centered Outline Document Canvas */}
             <div className="flex-1 overflow-y-auto px-5 sm:px-10 lg:px-14 py-7 sm:py-10">
               <div className="max-w-[740px] mx-auto space-y-4">
-                {/* Metadata badges + Category Switcher */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  {(note.item_title || linkedItemProgress?.itemTitle) && (
-                    <Badge tone="accent">Subject: {note.item_title || linkedItemProgress?.itemTitle}</Badge>
-                  )}
-                  {!readOnly && categories && categories.length > 0 ? (
-                    <select
-                      value={collection}
-                      onChange={(e) => {
-                        const nextCol = e.target.value
-                        setCollection(nextCol)
-                        draftRef.current.collection = nextCol
-                        scheduleAutosave()
-                      }}
-                      className="h-6 px-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-secondary)] outline-none hover:border-[var(--accent)]"
-                    >
-                      {!categories.some((c) => c.name === collection) && <option value={collection}>{collection}</option>}
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.name}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <Badge tone="neutral">{collection}</Badge>
-                  )}
-                  {note.latest_rev_num > 0 && (
-                    <button onClick={handleOpenHistory} className="inline-flex items-center gap-1">
-                      <Badge tone="neutral">rev #{note.latest_rev_num}</Badge>
-                      <Badge tone="success">+{note.last_added}</Badge>
-                      <Badge tone="danger">-{note.last_removed}</Badge>
-                    </button>
-                  )}
-                </div>
-
                 {/* Borderless Outline Document Title (synced live with collaborators) */}
                 <input
                   value={title}
@@ -933,19 +899,76 @@ function OutlineEditorInner({
                     scheduleAutosave()
                   }}
                   placeholder="Untitled"
-                  className="w-full text-3xl sm:text-4xl font-bold tracking-tight bg-transparent outline-none placeholder:text-[var(--text-tertiary)]"
+                  className="w-full text-3xl sm:text-4xl font-bold tracking-[-0.025em] bg-transparent outline-none placeholder:text-[var(--text-tertiary)]"
                 />
 
-                <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)] pb-2 border-b border-[var(--border-default)] flex-wrap">
-                  <Avatar name={note.author_name} size={20} />
-                  <span>{note.author_name}</span>
-                  <span>·</span>
-                  <span>{new Date(note.updated_at).toLocaleString()}</span>
-                  {note.last_commit_msg && (
-                    <>
-                      <span>·</span>
-                      <span className="truncate">“{note.last_commit_msg}”</span>
-                    </>
+                {/* Authentic Obsidian Collapsible YAML Properties Block */}
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)]/80 px-3.5 py-2.5 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setPropsOpen((v) => !v)}
+                    className="flex items-center justify-between w-full text-left text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <span>{propsOpen ? '▾' : '▸'} Properties</span>
+                    <span className="font-mono text-[10.5px] text-[var(--text-tertiary)]">
+                      {markdown.trim() ? `${markdown.trim().split(/\s+/).length} words` : '0 words'}
+                    </span>
+                  </button>
+                  {propsOpen && (
+                    <div className="space-y-1.5 pt-1 text-xs">
+                      <div className="flex items-center gap-3">
+                        <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">folder</span>
+                        {!readOnly && categories && categories.length > 0 ? (
+                          <select
+                            value={collection}
+                            onChange={(e) => {
+                              const nextCol = e.target.value
+                              setCollection(nextCol)
+                              draftRef.current.collection = nextCol
+                              scheduleAutosave()
+                            }}
+                            className="h-6 px-2.5 rounded-full border border-[var(--border-default)] bg-[var(--accent-soft)] text-[11px] font-medium text-[var(--accent-text)] outline-none hover:border-[var(--accent)]"
+                          >
+                            {!categories.some((c) => c.name === collection) && <option value={collection}>{collection}</option>}
+                            {categories.map((c) => (
+                              <option key={c.id} value={c.name}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <Badge tone="accent">{collection}</Badge>
+                        )}
+                      </div>
+                      {(note.item_title || linkedItemProgress?.itemTitle) && (
+                        <div className="flex items-center gap-3">
+                          <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">subject</span>
+                          <Badge tone="wikilink">[[{note.item_title || linkedItemProgress?.itemTitle}]]</Badge>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-3">
+                        <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">author</span>
+                        <div className="flex items-center gap-2 text-[11.5px] text-[var(--text-secondary)] flex-wrap">
+                          <Avatar name={note.author_name} size={18} />
+                          <span>{note.author_name}</span>
+                          <span className="text-[var(--text-tertiary)]">·</span>
+                          <span className="text-[var(--text-tertiary)]">{new Date(note.updated_at).toLocaleString()}</span>
+                        </div>
+                      </div>
+                      {note.latest_rev_num > 0 && (
+                        <div className="flex items-center gap-3">
+                          <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">history</span>
+                          <button type="button" onClick={handleOpenHistory} className="inline-flex items-center gap-1.5 hover:opacity-85">
+                            <Badge tone="neutral">rev #{note.latest_rev_num}</Badge>
+                            <Badge tone="success">+{note.last_added}</Badge>
+                            <Badge tone="danger">-{note.last_removed}</Badge>
+                            {note.last_commit_msg && (
+                              <span className="text-[11px] text-[var(--text-tertiary)] truncate max-w-[240px]">“{note.last_commit_msg}”</span>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -1055,8 +1078,62 @@ function OutlineEditorInner({
             )}
           </div>
 
-          {/* Right Outline Inspector: Live Editors + Bash/Code Quick-Copy + TOC + Links + Backlinks */}
-          <div className="hidden lg:block border-l border-[var(--border-default)] bg-[var(--bg-sidebar)] p-5 overflow-y-auto space-y-5">
+          {/* Right Obsidian Inspector: Mini Local Graph + Live Editors + Bash + Outline + Backlinks */}
+          <div className="hidden lg:block border-l border-[var(--border-default)] bg-[var(--bg-sidebar)] p-4 overflow-y-auto space-y-5">
+            {/* Interactive Obsidian Local Graph Constellation */}
+            {(() => {
+              const neighbors: { id?: string; label: string; kind: 'link' | 'backlink' }[] = [
+                ...(note.backlinks || []).map((b) => ({ id: b.id, label: b.title, kind: 'backlink' as const })),
+                ...(note.links || [])
+                  .filter((l) => !(note.backlinks || []).some((b) => b.title.toLowerCase() === l.toLowerCase()))
+                  .map((l) => ({ label: l, kind: 'link' as const })),
+              ].slice(0, 6)
+              const cx = 132
+              const cy = 78
+              const rad = 52
+              return (
+                <div>
+                  <div className="ui-section-label mb-2 flex items-center justify-between">
+                    <span>Local Graph</span>
+                    <span className="font-mono text-[10px]">{neighbors.length} links</span>
+                  </div>
+                  <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-app)] overflow-hidden">
+                    <svg viewBox="0 0 264 156" className="w-full h-[146px] block">
+                      {neighbors.map((nb, idx) => {
+                        const angle = (idx / Math.max(1, neighbors.length)) * Math.PI * 2 - Math.PI / 2
+                        const nx = cx + Math.cos(angle) * rad * 1.35
+                        const ny = cy + Math.sin(angle) * rad * 0.92
+                        const strokeCol = nb.kind === 'backlink' ? 'var(--success)' : 'var(--wikilink)'
+                        return (
+                          <g
+                            key={`${nb.kind}-${idx}`}
+                            onClick={() => nb.id && handleOpenLinkedNote(nb.id)}
+                            className={nb.id ? 'cursor-pointer' : ''}
+                          >
+                            <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={strokeCol} strokeOpacity={0.5} strokeWidth={1.4} />
+                            <circle cx={nx} cy={ny} r={5} fill={strokeCol} />
+                            <text
+                              x={nx}
+                              y={ny + (ny > cy ? 13 : -9)}
+                              textAnchor="middle"
+                              fill="var(--text-secondary)"
+                              fontSize={9}
+                            >
+                              {nb.label.length > 15 ? `${nb.label.slice(0, 14)}…` : nb.label}
+                            </text>
+                          </g>
+                        )
+                      })}
+                      <circle cx={cx} cy={cy} r={16} fill="var(--accent)" fillOpacity={0.18} />
+                      <circle cx={cx} cy={cy} r={7} fill="var(--accent-text)" stroke="var(--text-primary)" strokeWidth={1.8} />
+                      <text x={cx} y={cy + 20} textAnchor="middle" fill="var(--text-primary)" fontSize={9.5} fontWeight={600}>
+                        {(title || 'Untitled').length > 18 ? `${(title || 'Untitled').slice(0, 17)}…` : title || 'Untitled'}
+                      </text>
+                    </svg>
+                  </div>
+                </div>
+              )
+            })()}
             {codeSnippets.length > 0 && (
               <div>
                 <div className="text-[11px] font-semibold uppercase text-[var(--text-tertiary)] mb-2 flex items-center gap-1.5">

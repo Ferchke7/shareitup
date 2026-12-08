@@ -127,6 +127,18 @@ export function TrackDetailPage({
   const [dayOffReason, setDayOffReason] = useState('')
   const [planSaving, setPlanSaving] = useState(false)
 
+  // Live 25m Focus Timer for Today's Focus Cockpit
+  const [focusItemId, setFocusItemId] = useState<string | null>(null)
+  const [focusSeconds, setFocusSeconds] = useState(25 * 60)
+
+  useEffect(() => {
+    if (!focusItemId) return
+    const timer = window.setInterval(() => {
+      setFocusSeconds((s) => (s > 0 ? s - 1 : 0))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [focusItemId])
+
   // Add item form
   const [newTitle, setNewTitle] = useState('')
   const [newDesc, setNewDesc] = useState('')
@@ -1269,36 +1281,36 @@ export function TrackDetailPage({
           </div>
         )}
 
-        {/* TAB 3: APS SCHEDULE / TIMELINE & FLEXIBLE PLAN EDITING */}
+        {/* TAB 3: CHRONOS × OBSIDIAN APS TIMELINE, TODAY'S FOCUS & PACE RADAR */}
         {tab === 'schedule' && sched && (
           <div className="space-y-5">
-            {/* Flexible Plan Control Strip */}
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-3.5 md:p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-4 flex-wrap text-xs">
-                <div>
-                  <span className="text-[var(--text-tertiary)]">Целевая дата: </span>
-                  <b className="text-[var(--text-primary)]">{snap.track.due_date || sched.due_date}</b>
+            {/* Calm Mission Control Strip */}
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge tone={sched.is_overloaded ? 'warning' : 'success'}>
+                    {sched.is_overloaded ? `⚠ Tight · ${sched.load_percent}% Load` : `● On Track · ${sched.load_percent}% Load`}
+                  </Badge>
+                  <Badge tone="accent">Finishes {sched.projected_finish}</Badge>
+                  <span className="text-xs text-[var(--text-tertiary)]">
+                    Target <b className="text-[var(--text-primary)] font-mono">{snap.track.due_date || sched.due_date}</b>
+                  </span>
                 </div>
-                <div>
-                  <span className="text-[var(--text-tertiary)]">Прогноз финиша: </span>
-                  <b className={sched.is_overloaded ? 'text-[var(--warning)]' : 'text-[var(--success)]'}>{sched.projected_finish}</b>
-                </div>
-                <div>
-                  <span className="text-[var(--text-tertiary)]">Мой бюджет: </span>
-                  <b>{sched.weekly_hours}ч/нед</b> · <b>WIP {sched.wip_limit}</b> · <b>буфер {sched.safety_buffer_pct}%</b>
+                <div className="text-[11.5px] text-[var(--text-secondary)] font-mono">
+                  {sched.weekly_hours}h/wk · WIP {sched.wip_limit} · Pace {sched.pace_factor}× · Buffer {sched.safety_buffer_pct}%
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   onClick={openMyPlanModal}
-                  className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                  className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <SlidersHorizontal size={13} /> {t('adjustMyPlan')}
                 </button>
                 {canEdit && (
                   <button
                     onClick={openEditTrackModal}
-                    className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
+                    className="h-8 px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
                   >
                     <CalendarClock size={13} /> {t('editPlan')}
                   </button>
@@ -1307,15 +1319,15 @@ export function TrackDetailPage({
             </div>
 
             {sched.is_overloaded && (
-              <div className="p-4 rounded-xl bg-[var(--warning-soft)] border border-[var(--warning)] flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl bg-[var(--warning-soft)] border border-[var(--warning)]/70 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <Clock size={18} className="text-[var(--warning)]" />
+                  <Clock size={18} className="text-[var(--warning)] shrink-0" />
                   <div>
-                    <div className="text-sm font-semibold">
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">
                       {t('scheduleTight')}: {sched.load_percent}% ({sched.deficit_hours}h short by {sched.due_date})
                     </div>
                     <div className="text-xs text-[var(--text-secondary)]">
-                      Based on {sched.weekly_hours}h/week availability and {sched.pace_factor}× pace. Нажмите на быстрое решение справа:
+                      Based on {sched.weekly_hours}h/week availability and {sched.pace_factor}× pace. Pick a 1-click fix:
                     </div>
                   </div>
                 </div>
@@ -1325,7 +1337,7 @@ export function TrackDetailPage({
                       key={qf.kind}
                       type="button"
                       onClick={() => applyQuickFix(qf)}
-                      className="h-7 px-2.5 rounded-full bg-[var(--bg-surface)] border border-[var(--warning)] text-[var(--warning)] hover:bg-[var(--warning)] hover:text-white text-xs font-semibold transition-colors"
+                      className="h-7 px-3 rounded-full bg-[var(--bg-surface)] border border-[var(--warning)] text-[var(--warning)] hover:bg-[var(--warning)] hover:text-white text-xs font-semibold transition-colors"
                     >
                       {qf.label}
                     </button>
@@ -1334,108 +1346,222 @@ export function TrackDetailPage({
               </div>
             )}
 
-            <div className="grid xl:grid-cols-[1fr_320px] gap-6 items-start">
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
-                <div className="px-4 py-3 bg-[var(--bg-sidebar)] border-b border-[var(--border-default)] flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase text-[var(--text-tertiary)]">
-                    Timeline · {sched.today} → {sched.projected_finish}
-                  </span>
-                  <div className="flex items-center gap-3">
-                    {canEdit && (
-                      <span className="hidden sm:inline text-[11px] text-[var(--text-tertiary)]">
-                        Нажмите на тему, чтобы изменить часы / даты / приоритет
+            <div className="grid xl:grid-cols-[1fr_340px] gap-5 items-start">
+              <div className="space-y-5 min-w-0">
+                {/* Visual CPM Dependency Timeline */}
+                <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+                  <div className="px-4 py-3 bg-[var(--bg-sidebar)] border-b border-[var(--border-default)] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="ui-section-label">
+                        CPM Timeline · {sched.today} → {sched.projected_finish}
                       </span>
-                    )}
-                    <button onClick={load} className="text-xs text-[var(--accent)] inline-flex items-center gap-1 hover:underline">
+                      <Badge tone="accent">TODAY</Badge>
+                    </div>
+                    <button onClick={load} className="text-xs text-[var(--accent-text)] inline-flex items-center gap-1 hover:underline">
                       <RefreshCw size={12} /> {t('recalculate')}
                     </button>
                   </div>
-                </div>
-                {sched.items.map((si) => {
-                  const fullItem = snap.items.find((x) => x.id === si.item_id)
-                  const maxD = Math.max(14, ...sched.items.map((x) => x.end_day_index + 1))
-                  const leftPct = (si.start_day_index / maxD) * 100
-                  const widthPct = Math.max(10, ((si.end_day_index - si.start_day_index + 1) / maxD) * 100)
-                  const tone = si.my_percent === 100 ? 'success' : si.is_critical ? 'danger' : 'accent'
-                  return (
-                    <div
-                      key={si.item_id}
-                      className="px-4 py-3 border-t border-[var(--border-default)] flex flex-col md:grid md:grid-cols-[240px_1fr_auto] gap-2 md:gap-4 md:items-center hover:bg-[var(--bg-subtle)]/60 transition-colors"
-                    >
-                      <div className="flex items-center justify-between md:block min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-xs font-medium truncate">{si.title}</span>
-                          {si.custom_start && <Badge tone="purple">фикс.</Badge>}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-tertiary)] shrink-0">
-                          {si.planned_start} → {si.planned_end} · {si.norm_hours}h
-                          {si.custom_due ? ` · до ${si.custom_due}` : ''}
-                        </div>
-                      </div>
+
+                  {sched.items.map((si) => {
+                    const fullItem = snap.items.find((x) => x.id === si.item_id)
+                    const linkedDoc = trackDocs.find((d) => d.item_id === si.item_id)
+                    const maxD = Math.max(14, ...sched.items.map((x) => x.end_day_index + 1))
+                    const leftPct = (si.start_day_index / maxD) * 100
+                    const widthPct = Math.max(14, ((si.end_day_index - si.start_day_index + 1) / maxD) * 100)
+                    const tone = si.my_percent === 100 ? 'success' : si.is_critical ? 'danger' : 'accent'
+                    return (
                       <div
-                        onClick={() => canEdit && fullItem && openItemPlanModal(fullItem)}
-                        className={`relative h-7 rounded bg-[var(--bg-subtle)] ${canEdit ? 'cursor-pointer' : ''}`}
-                        title={canEdit ? 'Нажмите, чтобы изменить сроки или часы' : undefined}
+                        key={si.item_id}
+                        className="px-4 py-3 border-t border-[var(--border-default)] flex flex-col md:grid md:grid-cols-[248px_1fr_auto] gap-2 md:gap-4 md:items-center hover:bg-[var(--bg-subtle)]/40 transition-colors"
                       >
-                        <div
-                          className="absolute top-1 bottom-1 rounded px-2 flex items-center text-[11px] font-medium overflow-hidden whitespace-nowrap border"
-                          style={{
-                            left: `${Math.min(85, leftPct)}%`,
-                            width: `${Math.min(100 - Math.min(85, leftPct), widthPct)}%`,
-                            background: `var(--${tone}-soft)`,
-                            borderColor: `var(--${tone})`,
-                            color: `var(--${tone})`,
-                          }}
-                        >
-                          {si.my_percent === 100 ? 'Done' : si.is_critical ? t('criticalPath') : `+${si.buffer_days}d ${t('buffer')}`}
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-semibold truncate text-[var(--text-primary)]">{si.title}</span>
+                            {si.custom_start && <Badge tone="purple">pinned</Badge>}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-[var(--text-tertiary)] flex-wrap">
+                            <span className="font-mono">
+                              {si.planned_start} → {si.planned_end} · {si.norm_hours}h
+                            </span>
+                            {linkedDoc && (
+                              <button
+                                type="button"
+                                onClick={() => openNoteById(linkedDoc.id)}
+                                className="text-[var(--wikilink)] hover:underline truncate max-w-[140px]"
+                              >
+                                [[{linkedDoc.title}]]
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      {canEdit && fullItem && (
-                        <button
-                          onClick={() => openItemPlanModal(fullItem)}
-                          className="h-7 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1 self-end md:self-auto"
+
+                        <div
+                          onClick={() => canEdit && fullItem && openItemPlanModal(fullItem)}
+                          className={`relative h-8 rounded-lg bg-[var(--bg-app)] border border-[var(--border-default)]/70 overflow-hidden ${canEdit ? 'cursor-pointer' : ''}`}
+                          title={canEdit ? 'Click to adjust hours, dates, or priority' : undefined}
                         >
-                          <Pencil size={11} /> Изменить
-                        </button>
-                      )}
+                          <div
+                            className="absolute top-1 bottom-1 rounded-md overflow-hidden flex items-center border"
+                            style={{
+                              left: `${Math.min(82, leftPct)}%`,
+                              width: `${Math.min(100 - Math.min(82, leftPct), widthPct)}%`,
+                              background: `var(--${tone}-soft)`,
+                              borderColor: `var(--${tone})`,
+                            }}
+                          >
+                            {/* Translucent inner progress fill */}
+                            {si.my_percent > 0 && (
+                              <div
+                                className="absolute inset-y-0 left-0 pointer-events-none"
+                                style={{
+                                  width: `${si.my_percent}%`,
+                                  background: `var(--${tone})`,
+                                  opacity: 0.24,
+                                }}
+                              />
+                            )}
+                            <span
+                              className="relative z-10 px-2 text-[11px] font-medium truncate"
+                              style={{ color: `var(--${tone})` }}
+                            >
+                              {si.my_percent === 100
+                                ? '100% Done'
+                                : si.is_critical
+                                  ? `⚡ ${t('criticalPath')} · ${si.my_percent}%`
+                                  : `${si.my_percent}% · +${si.buffer_days}d`}
+                            </span>
+                          </div>
+                        </div>
+
+                        {canEdit && fullItem && (
+                          <button
+                            onClick={() => openItemPlanModal(fullItem)}
+                            className="h-7 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--accent)] hover:text-[var(--accent-text)] text-[11px] font-medium inline-flex items-center gap-1 self-end md:self-auto"
+                          >
+                            <Pencil size={11} /> Edit
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Team Pace Radar (Novocherkassk Spectrum) */}
+                {sched.pace_board.length > 0 && (
+                  <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="ui-section-label">Team Pace Radar · Novocherkassk Spectrum</span>
+                      <span className="text-[11px] text-[var(--text-tertiary)]">{sched.pace_board.length} active learners</span>
                     </div>
-                  )
-                })}
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {sched.pace_board.map((c) => {
+                        const isMe = c.user_id === currentUserId
+                        const tone =
+                          c.bucket === 'behind_3plus'
+                            ? 'danger'
+                            : c.bucket === 'behind_1_2'
+                              ? 'warning'
+                              : c.bucket === 'on_track'
+                                ? 'accent'
+                                : 'success'
+                        return (
+                          <div
+                            key={c.user_id}
+                            className={`p-3 rounded-xl border bg-[var(--bg-sidebar)] space-y-2 ${
+                              isMe ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/30' : 'border-[var(--border-default)]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold truncate text-[var(--text-primary)]">
+                                {c.user_name}
+                                {isMe ? ' (You)' : ''}
+                              </span>
+                              <Badge tone={tone}>{c.days_delta > 0 ? `+${c.days_delta}d` : `${c.days_delta}d`}</Badge>
+                            </div>
+                            <div className="text-[11px] text-[var(--text-tertiary)] truncate">{c.current_item}</div>
+                            <ProgressBar percent={c.overall_percent} color={`var(--${tone})`} height={5} />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
+              {/* Right Cockpit: Today's Focus + Live 25m Timer */}
               <div className="space-y-4">
-                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+                <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3.5">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold">{t('todaysFocus')}</h3>
-                    <button
-                      onClick={openMyPlanModal}
-                      className="inline-flex items-center gap-1 text-xs text-[var(--accent)] hover:underline"
-                      title="Изменить часы на сегодня / неделю"
-                    >
-                      <Badge tone="accent">{sched.today_available}h</Badge>
+                    <span className="ui-section-label">{t('todaysFocus')}</span>
+                    <button onClick={openMyPlanModal} title="Adjust today's hours">
+                      <Badge tone="accent">{sched.today_available}h today</Badge>
                     </button>
                   </div>
+                  {(() => {
+                    const plannedToday = sched.todays_focus.reduce((a, f) => a + f.hours_today, 0)
+                    const capPct = sched.today_available > 0 ? Math.min(100, Math.round((plannedToday / sched.today_available) * 100)) : 0
+                    return <ProgressBar percent={capPct} height={6} />
+                  })()}
+
                   {sched.todays_focus.length === 0 ? (
-                    <p className="text-xs text-[var(--text-tertiary)]">All items completed!</p>
+                    <p className="text-xs text-[var(--text-tertiary)] py-2">All items completed! Enjoy your streak.</p>
                   ) : (
                     sched.todays_focus.map((f) => {
                       const fullItem = snap.items.find((x) => x.id === f.item_id)
+                      const linkedDoc = trackDocs.find((d) => d.item_id === f.item_id)
+                      const isFocusing = focusItemId === f.item_id
+                      const mm = String(Math.floor(focusSeconds / 60)).padStart(2, '0')
+                      const ss = String(focusSeconds % 60).padStart(2, '0')
                       return (
-                        <div key={f.item_id} className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] space-y-2">
+                        <div
+                          key={f.item_id}
+                          className={`p-3.5 rounded-xl bg-[var(--bg-sidebar)] border space-y-2.5 ${
+                            f.is_critical ? 'border-[var(--danger)]/60' : 'border-[var(--border-default)]'
+                          }`}
+                        >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold truncate">{f.title}</span>
-                            {f.is_critical && <Badge tone="danger">Critical</Badge>}
+                            {f.is_critical ? <Badge tone="danger">⚡ Critical Path</Badge> : <Badge tone="accent">WIP Focus</Badge>}
+                            <span className="font-mono text-[11px] text-[var(--text-tertiary)]">~{f.hours_today}h</span>
                           </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <Badge tone="accent">
-                              {f.from_percent}% → {f.target_percent}% (~{f.hours_today}h)
-                            </Badge>
+                          <div className="text-xs font-semibold text-[var(--text-primary)] leading-snug">{f.title}</div>
+                          <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                            {f.from_percent}% → {f.target_percent}%
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isFocusing) {
+                                  setFocusItemId(null)
+                                } else {
+                                  setFocusSeconds(25 * 60)
+                                  setFocusItemId(f.item_id)
+                                }
+                              }}
+                              className={`h-7 px-2.5 rounded-lg text-[11px] font-medium font-mono transition-colors ${
+                                isFocusing
+                                  ? 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success)]'
+                                  : 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white'
+                              }`}
+                            >
+                              {isFocusing ? `⏸ ${mm}:${ss}` : '▶ Focus 25m'}
+                            </button>
                             {canEdit && fullItem && (
                               <button
+                                type="button"
                                 onClick={() => openProgress(fullItem)}
-                                className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                                className="h-7 px-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[11px] font-medium"
                               >
-                                {t('update')}
+                                Log %
+                              </button>
+                            )}
+                            {linkedDoc && (
+                              <button
+                                type="button"
+                                onClick={() => openNoteById(linkedDoc.id)}
+                                className="h-7 px-2.5 rounded-lg bg-[var(--wikilink-soft)] text-[var(--wikilink)] text-[11px] font-medium"
+                              >
+                                Note
                               </button>
                             )}
                           </div>
