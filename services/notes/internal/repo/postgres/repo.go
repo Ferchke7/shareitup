@@ -607,24 +607,6 @@ func (r *Repo) ListCategories(ctx context.Context, teamID, userID string) ([]dom
 	if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM memberships WHERE team_id::text=$1 AND user_id::text=$2)`, teamID, userID).Scan(&isMember); err != nil || !isMember {
 		return []domain.NoteCategory{}, nil
 	}
-	var cnt int
-	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM note_categories WHERE team_id=$1`, teamID).Scan(&cnt); err == nil && cnt == 0 {
-		defaults := []struct {
-			name, color, desc string
-		}{
-			{"Engineering", "#0b6bde", "Architecture, setup & engineering notes"},
-			{"Algorithms", "#7c4ddb", "Problem solving & computer science"},
-			{"Reading notes", "#14a44d", "Books, papers & study summaries"},
-			{"My drafts", "#64748b", "Personal scratchpad & drafts"},
-		}
-		for _, d := range defaults {
-			_, _ = r.pool.Exec(ctx, `
-				INSERT INTO note_categories(id, team_id, name, color, description, created_by)
-				VALUES($1, $2, $3, $4, $5, 'system')
-				ON CONFLICT (team_id, name) DO NOTHING`,
-				uuid.NewString(), teamID, d.name, d.color, d.desc)
-		}
-	}
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT c.id, c.team_id, c.name, c.color, c.description, c.created_by, c.created_at,

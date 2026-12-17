@@ -525,10 +525,11 @@ export default function App() {
     : vaultNotes
 
   const folderNames = Array.from(
-    new Set([
-      ...vaultCategories.map((c) => c.name),
-      ...filteredVaultNotes.map((n) => n.collection || 'General'),
-    ])
+    new Set(
+      filteredVaultNotes
+        .filter((n) => !n.folder_id && n.collection)
+        .map((n) => n.collection)
+    )
   )
 
   const currentProjectId = activeTrackId || tracks[0]?.id || ''
