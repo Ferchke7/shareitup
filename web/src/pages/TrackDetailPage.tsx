@@ -324,31 +324,82 @@ export function TrackDetailPage({
     }
   }
 
-  const applyQuickFix = async (qf: { kind: string; label: string; value: string }) => {
-    if (qf.kind === 'extend_deadline' && canEdit && qf.value) {
-      await api.updateTrack(trackId, { due_date: qf.value })
-      await load()
+  const [pendingQuickFix, setPendingQuickFix] = useState<{
+    kind: string
+    label: string
+    value: string
+    scope: string
+    summary: string
+    daysOff?: { date: string; available_hours: number; reason: string }[]
+  } | null>(null)
+  const [applyingQuickFix, setApplyingQuickFix] = useState(false)
+
+  const applyQuickFix = (qf: { kind: string; label: string; value: string }) => {
+    if (qf.kind === 'extend_deadline') {
+      if (!canEdit || !qf.value) {
+        openMyPlanModal()
+        return
+      }
+      setPendingQuickFix({
+        ...qf,
+        scope: 'Общий срок проекта (для всех участников)',
+        summary: `Перенести срок проекта на ${qf.value}. Рабочие часы в календаре останутся прежними.`,
+      })
       return
     }
     if (qf.kind === 'add_hours' && calendar) {
       const extra = parseFloat(qf.value) || 2
-      const perWeekday = Math.round((extra / 5) * 2) / 2 || 0.5
-      const next: CalendarSettings = {
-        ...calendar,
-        weekly_hours: {
-          ...calendar.weekly_hours,
-          mon: (calendar.weekly_hours.mon || 0) + perWeekday,
-          tue: (calendar.weekly_hours.tue || 0) + perWeekday,
-          wed: (calendar.weekly_hours.wed || 0) + perWeekday,
-          thu: (calendar.weekly_hours.thu || 0) + perWeekday,
-          fri: (calendar.weekly_hours.fri || 0) + perWeekday,
-        },
+      const nextDaysOff = [...(calendar.days_off || [])]
+      const today = new Date()
+      const dayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+      const addedDates: string[] = []
+      let left = extra
+      for (let i = 0; i < 14 && left > 0.05; i++) {
+        const d = new Date(today)
+        d.setDate(today.getDate() + i)
+        const key = dayKeys[d.getDay()]
+        const base = calendar.weekly_hours[key] || 0
+        if (base <= 0) continue
+        const iso = d.toISOString().slice(0, 10)
+        const add = Math.min(1, Math.round(left * 2) / 2)
+        const existingIdx = nextDaysOff.findIndex((o) => o.date === iso)
+        const nextHrs = (existingIdx >= 0 ? nextDaysOff[existingIdx].available_hours : base) + add
+        if (existingIdx >= 0) {
+          nextDaysOff[existingIdx] = { ...nextDaysOff[existingIdx], available_hours: nextHrs }
+        } else {
+          nextDaysOff.push({ date: iso, available_hours: nextHrs, reason: 'Доп. часы (APS)' })
+        }
+        addedDates.push(`${iso} (+${add} ч)`)
+        left -= add
       }
-      await api.saveCalendar(next)
-      await load()
+      setPendingQuickFix({
+        ...qf,
+        scope: 'Только ваш личный календарь (исключения по датам)',
+        summary: `Добавить часы точечно: ${addedDates.join(', ')}. Следующая неделя не изменится.`,
+        daysOff: nextDaysOff,
+      })
       return
     }
     openMyPlanModal()
+  }
+
+  const confirmQuickFix = async () => {
+    if (!pendingQuickFix || applyingQuickFix) return
+    setApplyingQuickFix(true)
+    try {
+      if (pendingQuickFix.kind === 'extend_deadline' && canEdit && pendingQuickFix.value) {
+        await api.updateTrack(trackId, { due_date: pendingQuickFix.value })
+      } else if (pendingQuickFix.kind === 'add_hours' && calendar && pendingQuickFix.daysOff) {
+        await api.saveCalendar({
+          ...calendar,
+          days_off: pendingQuickFix.daysOff,
+        })
+      }
+      setPendingQuickFix(null)
+      await load()
+    } finally {
+      setApplyingQuickFix(false)
+    }
   }
 
   const handleChangeParticipantRole = async (userId: string, role: string) => {
@@ -2702,6 +2753,36 @@ export function TrackDetailPage({
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {/* APS Quick-Fix Confirmation Preview Modal (never writes before explicit confirmation) */}
+      {pendingQuickFix && (
+        <Modal title="Подтвердить изменение плана" onClose={() => setPendingQuickFix(null)} size="md">
+          <div className="space-y-3 text-[13px]">
+            <div className="font-medium text-[var(--text-primary)]">{pendingQuickFix.label}</div>
+            <p className="text-[var(--text-secondary)] leading-relaxed">{pendingQuickFix.summary}</p>
+            <div className="px-3 py-2 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] text-xs text-[var(--text-secondary)]">
+              Область действия: <span className="text-[var(--text-primary)] font-medium">{pendingQuickFix.scope}</span>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingQuickFix(null)}
+                className="h-9 px-3.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                disabled={applyingQuickFix}
+                onClick={() => void confirmQuickFix()}
+                className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {applyingQuickFix ? 'Применяем…' : 'Применить'}
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

@@ -74,6 +74,17 @@ export default function App() {
   const [searchQ, setSearchQ] = useState('')
   const [searchScope, setSearchScope] = useState<'all' | 'notes' | 'tracks'>('all')
   const [searchNotes, setSearchNotes] = useState<Note[]>([])
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const searchSeqRef = useRef(0)
+
+  // Project-scoped folders (P0/P1)
+  const [projectFolders, setProjectFolders] = useState<import('./lib/api').ProjectFolder[]>([])
+  const [newFolderOpen, setNewFolderOpen] = useState(false)
+  const [newFolderName, setNewFolderName] = useState('')
+  const [newFolderErr, setNewFolderErr] = useState('')
+  const [newFolderConflictId, setNewFolderConflictId] = useState<string | null>(null)
+  const folderSeqRef = useRef(0)
 
   // Real-time notifications & SSE live stream state
   const [notifications, setNotifications] = useState<AppNotification[]>([])
@@ -101,10 +112,73 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (searchOpen && teamId) {
-      api.notes(teamId, { q: searchQ }).then(setSearchNotes).catch(() => {})
+    if (!teamId || !activeTrackId) {
+      setProjectFolders([])
+      return
+    }
+    const seq = ++folderSeqRef.current
+    api
+      .folders(teamId, activeTrackId)
+      .then((list) => {
+        if (seq === folderSeqRef.current) setProjectFolders(list || [])
+      })
+      .catch(() => {
+        if (seq === folderSeqRef.current) setProjectFolders([])
+      })
+  }, [teamId, activeTrackId, trackRefreshTick])
+
+  useEffect(() => {
+    if (!searchOpen || !teamId) {
+      return
+    }
+    const seq = ++searchSeqRef.current
+    const ctrl = new AbortController()
+    setSearchLoading(true)
+    setSearchError('')
+    const timer = window.setTimeout(() => {
+      api
+        .searchNotes({ teamId, q: searchQ, limit: 30 }, { signal: ctrl.signal })
+        .then((res) => {
+          if (seq !== searchSeqRef.current) return
+          const mapped: Note[] = (res.results || []).map((r) => ({
+            id: r.id,
+            team_id: teamId,
+            author_id: '',
+            author_name: '',
+            collection: r.path || 'General',
+            track_id: r.track_id,
+            item_id: r.item_id,
+            title: r.title,
+            markdown: r.snippet,
+            visibility: 'team',
+            links: [],
+            revision_count: r.rev_num || 1,
+            latest_rev_num: r.rev_num || 1,
+            last_added: 0,
+            last_removed: 0,
+            updated_at: r.updated_at,
+          }))
+          setSearchNotes(mapped)
+        })
+        .catch((err) => {
+          if (ctrl.signal.aborted || seq !== searchSeqRef.current) return
+          setSearchError(err instanceof Error ? err.message : 'Ошибка поиска')
+        })
+        .finally(() => {
+          if (seq === searchSeqRef.current) setSearchLoading(false)
+        })
+    }, 200)
+    return () => {
+      window.clearTimeout(timer)
+      ctrl.abort()
     }
   }, [searchOpen, searchQ, teamId])
+
+  // Clear stale search results immediately when switching teams
+  useEffect(() => {
+    setSearchNotes([])
+    setSearchError('')
+  }, [teamId])
 
   // New track form
   const [trTitle, setTrTitle] = useState('')
@@ -516,12 +590,71 @@ export default function App() {
         <div className="space-y-0.5">
           <div className="flex items-center justify-between px-2 py-0.5">
             <button onClick={() => go('library')} className="ui-section-label hover:text-[var(--text-primary)] transition-colors">
-              Vault Explorer ({vaultNotes.length})
+              Материалы ({vaultNotes.length})
             </button>
-            <button onClick={() => go('library')} title={t('newNote')} className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
-              <Plus size={12} />
-            </button>
+            <div className="flex items-center gap-1">
+              {activeTrackId && (
+                <button
+                  onClick={() => {
+                    setNewFolderErr('')
+                    setNewFolderConflictId(null)
+                    setNewFolderOpen(true)
+                  }}
+                  title="Новая папка"
+                  className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                >
+                  <Folder size={12} />
+                </button>
+              )}
+              <button onClick={() => go('library')} title={t('newNote')} className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]">
+                <Plus size={12} />
+              </button>
+            </div>
           </div>
+          {projectFolders.length > 0 && (
+            <div className="space-y-0.5 pb-1">
+              {projectFolders.map((pf) => {
+                const pfNotes = filteredVaultNotes.filter((n) => n.folder_id === pf.id)
+                const collapsed = !!collapsedFolders[pf.id] && !treeFilter.trim()
+                return (
+                  <div key={pf.id}>
+                    <button
+                      onClick={() => setCollapsedFolders((prev) => ({ ...prev, [pf.id]: !prev[pf.id] }))}
+                      className="w-full h-7 px-1.5 rounded-md flex items-center justify-between gap-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/60 hover:text-[var(--text-primary)] transition-colors"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        {collapsed ? <ChevronRight size={12} className="text-[var(--text-tertiary)] shrink-0" /> : <ChevronDown size={12} className="text-[var(--text-tertiary)] shrink-0" />}
+                        <Folder size={13} className="text-[var(--accent-text)] shrink-0" />
+                        <span className="truncate font-medium">{pf.name}</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-[var(--text-tertiary)]">{pfNotes.length}</span>
+                    </button>
+                    {!collapsed && pfNotes.length > 0 && (
+                      <div className="ml-3 pl-2 border-l border-[var(--border-default)]/80 space-y-0.5 mt-0.5">
+                        {pfNotes.map((n) => {
+                          const isActive = page === 'library' && openNoteId === n.id
+                          return (
+                            <button
+                              key={n.id}
+                              onClick={() => openVaultNote(n.id, n.title)}
+                              className={`w-full h-7 px-2 rounded-md flex items-center gap-1.5 text-[11.5px] transition-colors ${
+                                isActive
+                                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
+                                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/60 hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <FileText size={11} className="text-[var(--text-tertiary)] shrink-0" />
+                              <span className="truncate text-left">{n.title}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
           {folderNames.length === 0 ? (
             <button
               onClick={() => go('library')}
@@ -550,7 +683,7 @@ export default function App() {
                   </button>
                   {!collapsed && notesInFolder.length > 0 && (
                     <div className="ml-3 pl-2 border-l border-[var(--border-default)]/80 space-y-0.5 mt-0.5">
-                      {notesInFolder.slice(0, 12).map((n) => {
+                      {notesInFolder.map((n) => {
                         const isActive = page === 'library' && openNoteId === n.id
                         const hasCode = n.markdown?.includes('```')
                         return (
@@ -1100,22 +1233,6 @@ export default function App() {
           )}
         </main>
 
-        {/* Ultra-Thin Obsidian Bottom Status Bar (md+) */}
-        <footer className="hidden md:flex h-6 px-3 border-t border-[var(--border-default)] bg-[var(--bg-app)] items-center justify-between text-[10.5px] text-[var(--text-tertiary)] shrink-0 select-none">
-          <div className="flex items-center gap-3">
-            <span className={`inline-flex items-center gap-1.5 ${sseConnected ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'}`} />
-              {sseConnected ? 'Live Sync' : 'Offline'}
-            </span>
-            <span>Vault: <b className="text-[var(--text-secondary)] font-medium">{activeTeamName}</b></span>
-            <span className="font-mono">{vaultNotes.length} notes · {tracks.length} tracks</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <LangSwitcher onChange={onLocaleChange} />
-            <span className="font-mono hidden lg:inline">Obsidian Workspace</span>
-          </div>
-        </footer>
-
         {/* Mobile Bottom Tab Bar (< md, matches Figma M1-M5) */}
         <nav className="md:hidden h-16 px-1 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] grid grid-cols-5 items-center shrink-0">
           {(
@@ -1240,6 +1357,83 @@ export default function App() {
         </Modal>
       )}
 
+      {/* Modal: New Project Folder (410px, matches newfolder.png) */}
+      {newFolderOpen && (
+        <Modal
+          title="Новая папка"
+          onClose={() => setNewFolderOpen(false)}
+          size="md"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const trimmed = newFolderName.trim()
+              if (!trimmed) {
+                setNewFolderErr('Введите название папки')
+                return
+              }
+              setNewFolderErr('')
+              setNewFolderConflictId(null)
+              try {
+                const created = await api.createFolder({ team_id: teamId, track_id: activeTrackId, name: trimmed })
+                setProjectFolders((prev) => [...prev, created])
+                setNewFolderName('')
+                setNewFolderOpen(false)
+              } catch (err: any) {
+                const msg = err?.message || 'Не удалось создать папку'
+                setNewFolderErr(msg)
+                const match = projectFolders.find((f) => f.normalized_name === trimmed.toLowerCase())
+                if (match) setNewFolderConflictId(match.id)
+              }
+            }}
+            className="space-y-3"
+          >
+            <div className="text-[13px] text-[var(--text-secondary)]">
+              {tracks.find((tr) => tr.id === activeTrackId)?.title || activeTeamName}
+            </div>
+            <input
+              autoFocus
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="Название папки"
+              className="w-full h-9 px-3 rounded-lg border border-[var(--border-default)] focus:border-[var(--accent)] bg-[var(--bg-canvas)] text-[13px] outline-none"
+            />
+            {newFolderErr && (
+              <div className="text-xs text-[var(--danger)] flex items-center justify-between gap-2">
+                <span>{newFolderErr}</span>
+                {newFolderConflictId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCollapsedFolders((prev) => ({ ...prev, [newFolderConflictId]: false }))
+                      setNewFolderOpen(false)
+                    }}
+                    className="text-[var(--accent-text)] underline"
+                  >
+                    Открыть
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setNewFolderOpen(false)}
+                className="h-8 px-3 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium"
+              >
+                Создать
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {/* Modal: Obsidian ⌘K Quick Switcher & Command Palette */}
       {searchOpen && (() => {
         const filteredTracks = tracks.filter((tr) => tr.title.toLowerCase().includes(searchQ.toLowerCase()))
@@ -1289,17 +1483,36 @@ export default function App() {
               </div>
 
               {/* Results List */}
-              <div className="max-h-[360px] overflow-y-auto p-2 space-y-2">
+              <div role="listbox" aria-label="Результаты поиска" className="max-h-[380px] overflow-y-auto p-2 space-y-2">
+                {searchError && (
+                  <div className="px-3 py-2.5 rounded-xl bg-[var(--danger-soft)] text-[var(--danger)] text-xs flex items-center justify-between gap-2">
+                    <span>{searchError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSearchQ((q) => q + '')}
+                      className="px-2 py-1 rounded-md bg-[var(--bg-canvas)] text-[var(--text-primary)] font-medium"
+                    >
+                      Повторить
+                    </button>
+                  </div>
+                )}
+                {searchLoading && (
+                  <div className="px-3 py-2 text-xs text-[var(--text-tertiary)]">Поиск…</div>
+                )}
                 {showNotes && (
                   <div>
-                    <div className="px-2.5 py-1 ui-section-label">Vault {t('notes')}</div>
-                    {searchNotes.length === 0 ? (
-                      <div className="px-3 py-2.5 text-xs text-[var(--text-tertiary)]">No matching documents</div>
+                    <div className="px-2.5 py-1 ui-section-label">
+                      {searchQ.trim() ? `${t('notes')} (${searchNotes.length})` : 'Недавние заметки'}
+                    </div>
+                    {searchNotes.length === 0 && !searchLoading ? (
+                      <div className="px-3 py-3 text-xs text-[var(--text-tertiary)]">Ничего не найдено</div>
                     ) : (
                       <div className="space-y-0.5">
-                        {searchNotes.slice(0, 8).map((n, idx) => (
+                        {searchNotes.map((n, idx) => (
                           <button
                             key={n.id}
+                            role="option"
+                            aria-selected={idx === 0 && !!searchQ}
                             onClick={() => {
                               setSearchOpen(false)
                               setOpenNoteId(n.id)

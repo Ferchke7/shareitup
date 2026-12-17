@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -50,6 +51,14 @@ func (h *Handler) Routes() http.Handler {
 		r.Post("/categories", h.createCategory)
 		r.Patch("/categories/{id}", h.updateCategory)
 		r.Delete("/categories/{id}", h.deleteCategory)
+		r.Get("/folders", h.listFolders)
+		r.Post("/folders", h.createFolder)
+		r.Patch("/folders/{id}", h.renameFolder)
+		r.Delete("/folders/{id}", h.deleteFolder)
+		r.Get("/publications", h.listPublications)
+		r.Post("/notes/{id}/publish", h.publishNote)
+		r.Delete("/notes/{id}/publish", h.revokePublication)
+		r.Get("/search", h.searchNotes)
 		r.Get("/graph", h.graph)
 		r.Get("/vault/export", h.exportVault)
 	})
@@ -73,6 +82,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		TeamID        string `json:"team_id"`
 		Collection    string `json:"collection"`
 		TrackID       string `json:"track_id"`
+		FolderID      string `json:"folder_id"`
 		ItemID        string `json:"item_id"`
 		ItemTitle     string `json:"item_title"`
 		Title         string `json:"title"`
@@ -93,14 +103,12 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Collection == "" {
-		req.Collection = "Engineering"
+		req.Collection = "General"
 	}
 	if req.Visibility == "" {
-		if req.TrackID != "" {
-			req.Visibility = "track"
-		} else {
-			req.Visibility = "team"
-		}
+		req.Visibility = "private"
+	} else {
+		req.Visibility = domain.NormalizeVisibility(req.Visibility)
 	}
 	now := time.Now().UTC()
 	n := &domain.Note{
@@ -110,6 +118,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		AuthorName: a.Name,
 		Collection: req.Collection,
 		TrackID:    req.TrackID,
+		FolderID:   req.FolderID,
 		ItemID:     req.ItemID,
 		ItemTitle:  req.ItemTitle,
 		Title:      strings.TrimSpace(req.Title),
@@ -172,16 +181,17 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	prevMd := existing.Markdown
 	var req struct {
-		Title         string `json:"title"`
-		Markdown      string `json:"markdown"`
-		Collection    string `json:"collection"`
-		Visibility    string `json:"visibility"`
-		TrackID       string `json:"track_id"`
-		ItemID        string `json:"item_id"`
-		ItemTitle     string `json:"item_title"`
-		CommitMessage string `json:"commit_message"`
-		ProgressLabel string `json:"progress_label"`
-		Autosave      bool   `json:"autosave"`
+		Title         string  `json:"title"`
+		Markdown      string  `json:"markdown"`
+		Collection    string  `json:"collection"`
+		Visibility    string  `json:"visibility"`
+		TrackID       string  `json:"track_id"`
+		FolderID      *string `json:"folder_id"`
+		ItemID        string  `json:"item_id"`
+		ItemTitle     string  `json:"item_title"`
+		CommitMessage string  `json:"commit_message"`
+		ProgressLabel string  `json:"progress_label"`
+		Autosave      bool    `json:"autosave"`
 	}
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid json")
@@ -195,10 +205,13 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		existing.Collection = req.Collection
 	}
 	if req.Visibility != "" {
-		existing.Visibility = req.Visibility
+		existing.Visibility = domain.NormalizeVisibility(req.Visibility)
 	}
 	if req.TrackID != "" {
 		existing.TrackID = req.TrackID
+	}
+	if req.FolderID != nil {
+		existing.FolderID = strings.TrimSpace(*req.FolderID)
 	}
 	if req.ItemID != "" {
 		existing.ItemID = req.ItemID
@@ -498,4 +511,158 @@ func sanitize(s string) string {
 		return "Untitled"
 	}
 	return s
+}
+
+func (h *Handler) listFolders(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	folders, err := h.repo.ListFolders(r.Context(), q.Get("team_id"), q.Get("track_id"))
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, folders)
+}
+
+func (h *Handler) createFolder(w http.ResponseWriter, r *http.Request) {
+	a, _ := authctx.FromContext(r.Context())
+	var req struct {
+		TeamID  string `json:"team_id"`
+		TrackID string `json:"track_id"`
+		Name    string `json:"name"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.TrackID) == "" {
+		httpx.Error(w, http.StatusBadRequest, "track_id and name required")
+		return
+	}
+	if !h.repo.CanUserEdit(r.Context(), req.TeamID, req.TrackID, a.UserID) {
+		httpx.Error(w, http.StatusForbidden, "read-only access")
+		return
+	}
+	folder, existing, err := h.repo.CreateFolder(r.Context(), req.TeamID, req.TrackID, req.Name)
+	if errors.Is(err, postgres.ErrFolderExists) {
+		httpx.JSON(w, http.StatusConflict, map[string]any{
+			"error":    "folder already exists",
+			"existing": existing,
+		})
+		return
+	}
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, folder)
+}
+
+func (h *Handler) renameFolder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := httpx.Decode(r, &req); err != nil || strings.TrimSpace(req.Name) == "" {
+		httpx.Error(w, http.StatusBadRequest, "name required")
+		return
+	}
+	f, err := h.repo.RenameFolder(r.Context(), chi.URLParam(r, "id"), req.Name)
+	if err != nil {
+		httpx.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, f)
+}
+
+func (h *Handler) deleteFolder(w http.ResponseWriter, r *http.Request) {
+	affected, err := h.repo.DeleteFolder(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"deleted":        true,
+		"affected_notes": affected,
+	})
+}
+
+func (h *Handler) listPublications(w http.ResponseWriter, r *http.Request) {
+	a, _ := authctx.FromContext(r.Context())
+	q := r.URL.Query()
+	pubs, err := h.repo.ListPublications(r.Context(), q.Get("team_id"), a.UserID, q.Get("topic"), q.Get("q"))
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, pubs)
+}
+
+func (h *Handler) publishNote(w http.ResponseWriter, r *http.Request) {
+	a, _ := authctx.FromContext(r.Context())
+	noteID := chi.URLParam(r, "id")
+	n, err := h.repo.Get(r.Context(), noteID, a.UserID)
+	if err != nil {
+		httpx.Error(w, http.StatusNotFound, "note not found")
+		return
+	}
+	if !h.repo.CanUserEdit(r.Context(), n.TeamID, n.TrackID, a.UserID) {
+		httpx.Error(w, http.StatusForbidden, "no permission to publish")
+		return
+	}
+	var req struct {
+		RevisionID string `json:"revision_id"`
+		Topic      string `json:"topic"`
+	}
+	_ = httpx.Decode(r, &req)
+	topic := strings.TrimSpace(req.Topic)
+	if topic == "" {
+		if n.FolderName != "" {
+			topic = n.FolderName
+		} else if n.Collection != "" {
+			topic = n.Collection
+		} else {
+			topic = "General"
+		}
+	}
+	pub, err := h.repo.PublishNote(r.Context(), n.TeamID, n.ID, req.RevisionID, topic, a.UserID, a.Name)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, pub)
+}
+
+func (h *Handler) revokePublication(w http.ResponseWriter, r *http.Request) {
+	a, _ := authctx.FromContext(r.Context())
+	noteID := chi.URLParam(r, "id")
+	n, err := h.repo.Get(r.Context(), noteID, a.UserID)
+	if err != nil {
+		httpx.Error(w, http.StatusNotFound, "note not found")
+		return
+	}
+	if !h.repo.CanUserEdit(r.Context(), n.TeamID, n.TrackID, a.UserID) {
+		httpx.Error(w, http.StatusForbidden, "no permission to revoke")
+		return
+	}
+	if err := h.repo.RevokePublication(r.Context(), n.TeamID, n.ID); err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]bool{"revoked": true})
+}
+
+func (h *Handler) searchNotes(w http.ResponseWriter, r *http.Request) {
+	a, _ := authctx.FromContext(r.Context())
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	results, err := h.repo.SearchNotes(r.Context(), q.Get("team_id"), a.UserID, q.Get("track_id"), q.Get("q"), limit, offset)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"results": results,
+		"offset":  offset,
+		"limit":   limit,
+	})
 }

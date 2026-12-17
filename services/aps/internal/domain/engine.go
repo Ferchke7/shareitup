@@ -163,16 +163,23 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		ls[it.ID] = finish - durDays[it.ID]
 	}
 
-	// 3. Resource Balance until due date
+	// 3. Resource Balance until due date (exact math, preserve zero calendar, no division by zero)
 	capUntilDue := 0.0
 	for d := today; !d.After(due); d = d.AddDate(0, 0, 1) {
 		capUntilDue += availOn(d)
 	}
-	effCap := math.Max(capUntilDue*effectiveRatio, 0.5)
-	loadRatio := totalRemHours / effCap
+	effCap := capUntilDue * effectiveRatio
+	var loadRatio float64
+	if totalRemHours <= 0 {
+		loadRatio = 0
+	} else if effCap <= 0 {
+		loadRatio = 9.99
+	} else {
+		loadRatio = totalRemHours / effCap
+	}
 	loadPct := int(math.Round(loadRatio * 100))
 	deficit := math.Max(0, round1(totalRemHours-effCap))
-	isOverloaded := loadRatio > 1.0
+	isOverloaded := totalRemHours > 0 && (effCap <= 0 || loadRatio > 1.0)
 
 	// 4. RCPSP Serial Calendar Packing (priority: min LS, then Priority, then order)
 	schedItems := make([]ScheduledItem, 0, len(order))
@@ -302,18 +309,26 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		)
 	}
 
-	// 5. Today's Focus (ССЗ)
-	todayCap := availOn(today)
-	if todayCap <= 0 {
-		todayCap = avgDaily
-	}
+	// 5. Today's Focus (ССЗ): respect zero-hour days, reserve ratio, and predecessor completion
+	todayCap := availOn(today) * effectiveRatio
 	todaysFocus := []FocusItem{}
 	remToday := todayCap
 	for _, si := range schedItems {
-		if len(todaysFocus) >= wip || remToday <= 0.1 {
+		if len(todaysFocus) >= wip || remToday <= 0.05 {
 			break
 		}
 		if si.MyPercent >= 100 || si.RemainingHrs <= 0 {
+			continue
+		}
+		// Verify all predecessors are actually completed (MyPercent >= 100)
+		blocked := false
+		for _, dep := range si.DependsOn {
+			if depItem, exists := byID[dep]; exists && depItem.MyPercent < 100 {
+				blocked = true
+				break
+			}
+		}
+		if blocked {
 			continue
 		}
 		alloc := math.Min(remToday, si.RemainingHrs)

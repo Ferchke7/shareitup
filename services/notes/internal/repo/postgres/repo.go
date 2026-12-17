@@ -65,6 +65,49 @@ var Migrations = []string{
 		UNIQUE (team_id, name)
 	);
 	CREATE INDEX IF NOT EXISTS note_categories_team_idx ON note_categories(team_id, created_at ASC);`,
+
+	// Migration 4: Project-scoped folders + Knowledge Base publications
+	`CREATE TABLE IF NOT EXISTS project_folders (
+		id uuid PRIMARY KEY,
+		team_id uuid NOT NULL,
+		track_id text NOT NULL,
+		name text NOT NULL,
+		normalized_name text NOT NULL,
+		created_at timestamptz NOT NULL DEFAULT now(),
+		UNIQUE (track_id, normalized_name)
+	);
+	CREATE INDEX IF NOT EXISTS project_folders_track_idx ON project_folders(team_id, track_id, created_at ASC);
+
+	ALTER TABLE notes ADD COLUMN IF NOT EXISTS folder_id uuid REFERENCES project_folders(id) ON DELETE SET NULL;
+	CREATE INDEX IF NOT EXISTS notes_folder_idx ON notes(folder_id);
+
+	CREATE TABLE IF NOT EXISTS note_publications (
+		id uuid PRIMARY KEY,
+		team_id uuid NOT NULL,
+		note_id uuid NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+		revision_id uuid NOT NULL,
+		rev_num int NOT NULL,
+		topic text NOT NULL DEFAULT 'General',
+		title text NOT NULL,
+		markdown text NOT NULL,
+		published_by uuid NOT NULL,
+		published_by_name text NOT NULL,
+		status text NOT NULL DEFAULT 'active',
+		published_at timestamptz NOT NULL DEFAULT now(),
+		updated_at timestamptz NOT NULL DEFAULT now(),
+		UNIQUE (team_id, note_id)
+	);
+	CREATE INDEX IF NOT EXISTS note_publications_team_idx ON note_publications(team_id, status, published_at DESC);`,
+}
+
+var ErrFolderExists = errors.New("folder already exists")
+
+func nullUUID(s string) any {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 type Repo struct{ pool *pgxpool.Pool }
@@ -80,9 +123,9 @@ func (r *Repo) Create(ctx context.Context, n *domain.Note, commitMsg string) (*d
 
 	linksRaw, _ := json.Marshal(n.Links)
 	_, err = tx.Exec(ctx, `
-		INSERT INTO notes(id,team_id,author_id,author_name,collection,track_id,item_id,item_title,title,markdown,visibility,links,updated_at,created_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		n.ID, n.TeamID, n.AuthorID, n.AuthorName, n.Collection, n.TrackID, n.ItemID, n.ItemTitle, n.Title, n.Markdown, n.Visibility, linksRaw, n.UpdatedAt, n.CreatedAt)
+		INSERT INTO notes(id,team_id,author_id,author_name,collection,track_id,folder_id,item_id,item_title,title,markdown,visibility,links,updated_at,created_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		n.ID, n.TeamID, n.AuthorID, n.AuthorName, n.Collection, n.TrackID, nullUUID(n.FolderID), n.ItemID, n.ItemTitle, n.Title, n.Markdown, n.Visibility, linksRaw, n.UpdatedAt, n.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +182,14 @@ func (r *Repo) UpdateWithRevision(ctx context.Context, n *domain.Note, prevMarkd
 
 	linksRaw, _ := json.Marshal(n.Links)
 	_, err = tx.Exec(ctx, `
-		UPDATE notes SET title=$2, markdown=$3, collection=$4, visibility=$5, links=$6, track_id=$7, item_id=$8, item_title=$9, updated_at=now()
+		UPDATE notes SET title=$2, markdown=$3, collection=$4, visibility=$5, links=$6, track_id=$7, folder_id=$8, item_id=$9, item_title=$10, updated_at=now()
 		WHERE id=$1`,
-		n.ID, n.Title, n.Markdown, n.Collection, n.Visibility, linksRaw, n.TrackID, n.ItemID, n.ItemTitle)
+		n.ID, n.Title, n.Markdown, n.Collection, n.Visibility, linksRaw, n.TrackID, nullUUID(n.FolderID), n.ItemID, n.ItemTitle)
 	if err != nil {
 		return nil, err
+	}
+	if n.Visibility == "private" {
+		_, _ = tx.Exec(ctx, `UPDATE note_publications SET status='revoked', updated_at=now() WHERE note_id=$1 AND status='active'`, n.ID)
 	}
 
 	var latest domain.NoteRevision
@@ -293,36 +339,48 @@ func (r *Repo) Delete(ctx context.Context, id, userID string) error {
 }
 
 func (r *Repo) List(ctx context.Context, teamID, userID, collection, trackID, itemID, query string) ([]domain.Note, error) {
-	// Strict multi-tenant isolation:
-	// User can ONLY view notes in teams they belong to, tracks they participate in / own, or notes they authored.
+	// Strict multi-tenant isolation & unified visibility predicate:
+	// 1. Always enforce team scope when teamID is provided.
+	// 2. private -> author only
+	// 3. project/track -> author OR track participant OR team member
+	// 4. team -> author OR team member
 	rows, err := r.pool.Query(ctx, `
-		SELECT n.id, n.team_id, n.author_id, n.author_name, COALESCE(u.avatar_url, ''), n.collection, n.track_id, n.item_id, n.item_title,
+		SELECT n.id, n.team_id, n.author_id, n.author_name, COALESCE(u.avatar_url, ''), n.collection, n.track_id,
+		       COALESCE(n.folder_id::text, ''), COALESCE(pf.name, ''),
+		       n.item_id, n.item_title,
 		       n.title, n.markdown, n.visibility, n.links, n.updated_at, n.created_at,
 		       COALESCE((SELECT COUNT(*) FROM note_revisions r WHERE r.note_id = n.id), 0) AS rev_cnt,
 		       COALESCE((SELECT r.id::text FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), '') AS latest_id,
 		       COALESCE((SELECT r.rev_num FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0) AS latest_num,
 		       COALESCE((SELECT r.commit_message FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), '') AS last_msg,
 		       COALESCE((SELECT r.added_lines FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0) AS last_add,
-		       COALESCE((SELECT r.removed_lines FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0) AS last_rem
+		       COALESCE((SELECT r.removed_lines FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0) AS last_rem,
+		       COALESCE(pub.rev_num, 0) AS pub_rev_num,
+		       COALESCE(pub.topic, '') AS pub_topic
 		FROM notes n
 		LEFT JOIN users u ON u.id = n.author_id
-		WHERE (
+		LEFT JOIN project_folders pf ON pf.id = n.folder_id
+		LEFT JOIN note_publications pub ON pub.note_id = n.id AND pub.team_id = n.team_id AND pub.status = 'active'
+		WHERE ($1 = '' OR n.team_id::text = $1)
+		  AND (
 		        n.author_id::text = $2
 		        OR (
-		            ($1 = '' OR n.team_id::text = $1)
-		            AND EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
+		            n.visibility IN ('project', 'track')
+		            AND (
+		                (n.track_id <> '' AND EXISTS (SELECT 1 FROM track_participants tp WHERE tp.track_id::text = n.track_id AND tp.user_id::text = $2))
+		                OR EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
+		            )
 		        )
 		        OR (
-		            n.track_id <> ''
-		            AND EXISTS (SELECT 1 FROM track_participants tp WHERE tp.track_id::text = n.track_id AND tp.user_id::text = $2)
+		            n.visibility = 'team'
+		            AND EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
 		        )
 		      )
-		  AND (n.visibility <> 'private' OR n.author_id::text = $2)
 		  AND ($3 = '' OR n.collection = $3)
 		  AND ($4 = '' OR n.track_id = $4)
 		  AND ($5 = '' OR n.item_id = $5)
 		  AND ($6 = '' OR n.title ILIKE '%'||$6||'%' OR n.markdown ILIKE '%'||$6||'%')
-		ORDER BY n.updated_at DESC LIMIT 200`,
+		ORDER BY n.updated_at DESC LIMIT 500`,
 		teamID, userID, collection, trackID, itemID, strings.TrimSpace(query))
 	if err != nil {
 		return nil, err
@@ -333,9 +391,12 @@ func (r *Repo) List(ctx context.Context, teamID, userID, collection, trackID, it
 		var n domain.Note
 		var lRaw []byte
 		if err := rows.Scan(
-			&n.ID, &n.TeamID, &n.AuthorID, &n.AuthorName, &n.AuthorAvatarURL, &n.Collection, &n.TrackID, &n.ItemID, &n.ItemTitle,
+			&n.ID, &n.TeamID, &n.AuthorID, &n.AuthorName, &n.AuthorAvatarURL, &n.Collection, &n.TrackID,
+			&n.FolderID, &n.FolderName,
+			&n.ItemID, &n.ItemTitle,
 			&n.Title, &n.Markdown, &n.Visibility, &lRaw, &n.UpdatedAt, &n.CreatedAt,
 			&n.RevisionCount, &n.LatestRevID, &n.LatestRevNum, &n.LastCommitMsg, &n.LastAdded, &n.LastRemoved,
+			&n.PublishedRevNum, &n.PublishedTopic,
 		); err != nil {
 			return nil, err
 		}
@@ -352,27 +413,44 @@ func (r *Repo) Get(ctx context.Context, id, userID string) (*domain.Note, error)
 	var n domain.Note
 	var lRaw []byte
 	err := r.pool.QueryRow(ctx, `
-		SELECT n.id, n.team_id, n.author_id, n.author_name, COALESCE(u.avatar_url, ''), n.collection, n.track_id, n.item_id, n.item_title,
+		SELECT n.id, n.team_id, n.author_id, n.author_name, COALESCE(u.avatar_url, ''), n.collection, n.track_id,
+		       COALESCE(n.folder_id::text, ''), COALESCE(pf.name, ''),
+		       n.item_id, n.item_title,
 		       n.title, n.markdown, n.visibility, n.links, n.updated_at, n.created_at,
 		       COALESCE((SELECT COUNT(*) FROM note_revisions r WHERE r.note_id = n.id), 0),
 		       COALESCE((SELECT r.id::text FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), ''),
 		       COALESCE((SELECT r.rev_num FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0),
 		       COALESCE((SELECT r.commit_message FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), ''),
 		       COALESCE((SELECT r.added_lines FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0),
-		       COALESCE((SELECT r.removed_lines FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0)
+		       COALESCE((SELECT r.removed_lines FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0),
+		       COALESCE(pub.rev_num, 0),
+		       COALESCE(pub.topic, '')
 		FROM notes n
 		LEFT JOIN users u ON u.id = n.author_id
+		LEFT JOIN project_folders pf ON pf.id = n.folder_id
+		LEFT JOIN note_publications pub ON pub.note_id = n.id AND pub.team_id = n.team_id AND pub.status = 'active'
 		WHERE n.id=$1
-		  AND (n.visibility <> 'private' OR n.author_id::text=$2)
 		  AND (
 		        n.author_id::text = $2
-		        OR EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
-		        OR (n.track_id <> '' AND EXISTS (SELECT 1 FROM track_participants tp WHERE tp.track_id::text = n.track_id AND tp.user_id::text = $2))
+		        OR (
+		            n.visibility IN ('project', 'track')
+		            AND (
+		                (n.track_id <> '' AND EXISTS (SELECT 1 FROM track_participants tp WHERE tp.track_id::text = n.track_id AND tp.user_id::text = $2))
+		                OR EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
+		            )
+		        )
+		        OR (
+		            n.visibility = 'team'
+		            AND EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
+		        )
 		      )`, id, userID).
 		Scan(
-			&n.ID, &n.TeamID, &n.AuthorID, &n.AuthorName, &n.AuthorAvatarURL, &n.Collection, &n.TrackID, &n.ItemID, &n.ItemTitle,
+			&n.ID, &n.TeamID, &n.AuthorID, &n.AuthorName, &n.AuthorAvatarURL, &n.Collection, &n.TrackID,
+			&n.FolderID, &n.FolderName,
+			&n.ItemID, &n.ItemTitle,
 			&n.Title, &n.Markdown, &n.Visibility, &lRaw, &n.UpdatedAt, &n.CreatedAt,
 			&n.RevisionCount, &n.LatestRevID, &n.LatestRevNum, &n.LastCommitMsg, &n.LastAdded, &n.LastRemoved,
+			&n.PublishedRevNum, &n.PublishedTopic,
 		)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, pgx.ErrNoRows
@@ -657,4 +735,269 @@ func (r *Repo) DeleteCategory(ctx context.Context, id string) error {
 	}
 	_, _ = tx.Exec(ctx, `UPDATE notes SET collection='General' WHERE team_id=$1 AND collection=$2`, teamID, name)
 	return tx.Commit(ctx)
+}
+
+// ---------- Project-scoped Folders (P0/P1) ----------
+
+func normalizeFolderName(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
+func (r *Repo) ListFolders(ctx context.Context, teamID, trackID string) ([]domain.ProjectFolder, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT pf.id, pf.team_id, pf.track_id, pf.name, pf.normalized_name,
+		       COALESCE((SELECT COUNT(*) FROM notes n WHERE n.folder_id = pf.id), 0) AS note_cnt,
+		       pf.created_at
+		FROM project_folders pf
+		WHERE ($1 = '' OR pf.team_id::text = $1)
+		  AND ($2 = '' OR pf.track_id = $2)
+		ORDER BY pf.created_at ASC, pf.name ASC`, teamID, trackID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.ProjectFolder{}
+	for rows.Next() {
+		var f domain.ProjectFolder
+		if err := rows.Scan(&f.ID, &f.TeamID, &f.TrackID, &f.Name, &f.NormalizedName, &f.NoteCount, &f.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+func (r *Repo) CreateFolder(ctx context.Context, teamID, trackID, name string) (*domain.ProjectFolder, *domain.ProjectFolder, error) {
+	trimmed := strings.TrimSpace(name)
+	norm := normalizeFolderName(trimmed)
+	if norm == "" {
+		return nil, nil, errors.New("folder name required")
+	}
+	// Check for existing duplicate in the same project (track_id)
+	var existing domain.ProjectFolder
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, team_id, track_id, name, normalized_name, created_at
+		FROM project_folders
+		WHERE track_id = $1 AND normalized_name = $2`, trackID, norm).
+		Scan(&existing.ID, &existing.TeamID, &existing.TrackID, &existing.Name, &existing.NormalizedName, &existing.CreatedAt)
+	if err == nil {
+		return nil, &existing, ErrFolderExists
+	}
+
+	f := &domain.ProjectFolder{
+		ID:             uuid.NewString(),
+		TeamID:         teamID,
+		TrackID:        trackID,
+		Name:           trimmed,
+		NormalizedName: norm,
+		CreatedAt:      time.Now().UTC(),
+	}
+	_, err = r.pool.Exec(ctx, `
+		INSERT INTO project_folders(id, team_id, track_id, name, normalized_name, created_at)
+		VALUES($1, $2, $3, $4, $5, $6)`,
+		f.ID, f.TeamID, f.TrackID, f.Name, f.NormalizedName, f.CreatedAt)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, nil, nil
+}
+
+func (r *Repo) RenameFolder(ctx context.Context, id, newName string) (*domain.ProjectFolder, error) {
+	trimmed := strings.TrimSpace(newName)
+	norm := normalizeFolderName(trimmed)
+	if norm == "" {
+		return nil, errors.New("folder name required")
+	}
+	var f domain.ProjectFolder
+	err := r.pool.QueryRow(ctx, `
+		UPDATE project_folders SET name=$2, normalized_name=$3
+		WHERE id=$1
+		RETURNING id, team_id, track_id, name, normalized_name, created_at`, id, trimmed, norm).
+		Scan(&f.ID, &f.TeamID, &f.TrackID, &f.Name, &f.NormalizedName, &f.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &f, nil
+}
+
+func (r *Repo) DeleteFolder(ctx context.Context, id string) (int64, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `UPDATE notes SET folder_id = NULL WHERE folder_id = $1`, id)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM project_folders WHERE id = $1`, id); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// ---------- Knowledge Base Publications (P1) ----------
+
+func (r *Repo) PublishNote(ctx context.Context, teamID, noteID, revID, topic, userID, userName string) (*domain.NotePublication, error) {
+	var rID, title, md string
+	var revNum int
+	if revID != "" {
+		err := r.pool.QueryRow(ctx, `SELECT id, rev_num, title, markdown FROM note_revisions WHERE id=$1 AND note_id=$2`, revID, noteID).
+			Scan(&rID, &revNum, &title, &md)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		err := r.pool.QueryRow(ctx, `SELECT id, rev_num, title, markdown FROM note_revisions WHERE note_id=$1 ORDER BY rev_num DESC LIMIT 1`, noteID).
+			Scan(&rID, &revNum, &title, &md)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if strings.TrimSpace(topic) == "" {
+		topic = "General"
+	}
+	now := time.Now().UTC()
+	pub := &domain.NotePublication{
+		ID:              uuid.NewString(),
+		TeamID:          teamID,
+		NoteID:          noteID,
+		RevisionID:      rID,
+		RevNum:          revNum,
+		Topic:           strings.TrimSpace(topic),
+		Title:           title,
+		Markdown:        md,
+		PublishedBy:     userID,
+		PublishedByName: userName,
+		Status:          "active",
+		PublishedAt:     now,
+		UpdatedAt:       now,
+	}
+	err := r.pool.QueryRow(ctx, `
+		INSERT INTO note_publications(id, team_id, note_id, revision_id, rev_num, topic, title, markdown, published_by, published_by_name, status, published_at, updated_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'active',$11,$11)
+		ON CONFLICT (team_id, note_id) DO UPDATE
+		SET revision_id = EXCLUDED.revision_id,
+		    rev_num = EXCLUDED.rev_num,
+		    topic = EXCLUDED.topic,
+		    title = EXCLUDED.title,
+		    markdown = EXCLUDED.markdown,
+		    published_by = EXCLUDED.published_by,
+		    published_by_name = EXCLUDED.published_by_name,
+		    status = 'active',
+		    updated_at = EXCLUDED.updated_at
+		RETURNING id, published_at, updated_at`,
+		pub.ID, pub.TeamID, pub.NoteID, pub.RevisionID, pub.RevNum, pub.Topic, pub.Title, pub.Markdown, pub.PublishedBy, pub.PublishedByName, now).
+		Scan(&pub.ID, &pub.PublishedAt, &pub.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return pub, nil
+}
+
+func (r *Repo) RevokePublication(ctx context.Context, teamID, noteID string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE note_publications SET status='revoked', updated_at=now() WHERE team_id=$1 AND note_id=$2`, teamID, noteID)
+	return err
+}
+
+func (r *Repo) ListPublications(ctx context.Context, teamID, userID, topic, query string) ([]domain.NotePublication, error) {
+	// Only team members can read team knowledge base publications
+	rows, err := r.pool.Query(ctx, `
+		SELECT p.id, p.team_id, p.note_id, p.revision_id, p.rev_num, p.topic, p.title, p.markdown,
+		       p.published_by, p.published_by_name,
+		       CASE WHEN EXISTS (SELECT 1 FROM track_participants tp WHERE tp.track_id::text = n.track_id AND tp.user_id::text = $2)
+		                 OR n.author_id::text = $2
+		            THEN n.track_id ELSE '' END AS visible_track_id,
+		       p.status, p.published_at, p.updated_at
+		FROM note_publications p
+		JOIN notes n ON n.id = p.note_id
+		WHERE p.team_id::text = $1
+		  AND p.status = 'active'
+		  AND EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = p.team_id AND m.user_id::text = $2)
+		  AND ($3 = '' OR p.topic = $3)
+		  AND ($4 = '' OR p.title ILIKE '%'||$4||'%' OR p.markdown ILIKE '%'||$4||'%')
+		ORDER BY p.updated_at DESC LIMIT 200`,
+		teamID, userID, strings.TrimSpace(topic), strings.TrimSpace(query))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.NotePublication{}
+	for rows.Next() {
+		var p domain.NotePublication
+		if err := rows.Scan(
+			&p.ID, &p.TeamID, &p.NoteID, &p.RevisionID, &p.RevNum, &p.Topic, &p.Title, &p.Markdown,
+			&p.PublishedBy, &p.PublishedByName, &p.TrackID, &p.Status, &p.PublishedAt, &p.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// ---------- Unified Ranked Search (SEARCH-APS) ----------
+
+func (r *Repo) SearchNotes(ctx context.Context, teamID, userID, trackID, query string, limit, offset int) ([]domain.SearchResult, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	q := strings.TrimSpace(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT 'note' AS kind, n.id::text, n.title,
+		       COALESCE(pf.name, n.collection, '') AS path,
+		       LEFT(REGEXP_REPLACE(n.markdown, E'[\\r\\n]+', ' ', 'g'), 180) AS snippet,
+		       n.track_id, n.item_id,
+		       COALESCE((SELECT r.rev_num FROM note_revisions r WHERE r.note_id = n.id ORDER BY r.rev_num DESC LIMIT 1), 0) AS rev_num,
+		       n.updated_at
+		FROM notes n
+		LEFT JOIN project_folders pf ON pf.id = n.folder_id
+		WHERE ($1 = '' OR n.team_id::text = $1)
+		  AND ($3 = '' OR n.track_id = $3)
+		  AND (
+		        n.author_id::text = $2
+		        OR (
+		            n.visibility IN ('project', 'track')
+		            AND (
+		                (n.track_id <> '' AND EXISTS (SELECT 1 FROM track_participants tp WHERE tp.track_id::text = n.track_id AND tp.user_id::text = $2))
+		                OR EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
+		            )
+		        )
+		        OR (
+		            n.visibility = 'team'
+		            AND EXISTS (SELECT 1 FROM memberships m WHERE m.team_id = n.team_id AND m.user_id::text = $2)
+		        )
+		      )
+		  AND ($4 = '' OR n.title ILIKE '%'||$4||'%' OR n.markdown ILIKE '%'||$4||'%')
+		ORDER BY
+		  CASE
+		    WHEN $4 <> '' AND LOWER(n.title) = LOWER($4) THEN 1
+		    WHEN $4 <> '' AND LOWER(n.title) LIKE LOWER($4)||'%' THEN 2
+		    WHEN $4 <> '' AND n.title ILIKE '%'||$4||'%' THEN 3
+		    ELSE 4
+		  END ASC,
+		  CASE WHEN $3 <> '' AND n.track_id = $3 THEN 0 ELSE 1 END ASC,
+		  n.updated_at DESC
+		LIMIT $5 OFFSET $6`,
+		teamID, userID, trackID, q, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.SearchResult{}
+	for rows.Next() {
+		var sr domain.SearchResult
+		if err := rows.Scan(&sr.Type, &sr.ID, &sr.Title, &sr.Path, &sr.Snippet, &sr.TrackID, &sr.ItemID, &sr.RevNum, &sr.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, sr)
+	}
+	return out, nil
 }

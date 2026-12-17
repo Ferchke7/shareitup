@@ -14,11 +14,13 @@ type Note struct {
 	AuthorAvatarURL string    `json:"author_avatar_url,omitempty"`
 	Collection      string    `json:"collection"`
 	TrackID         string    `json:"track_id,omitempty"`
+	FolderID        string    `json:"folder_id,omitempty"`
+	FolderName      string    `json:"folder_name,omitempty"`
 	ItemID          string    `json:"item_id,omitempty"`
 	ItemTitle       string    `json:"item_title,omitempty"`
 	Title           string    `json:"title"`
 	Markdown        string    `json:"markdown"`
-	Visibility      string    `json:"visibility"` // private | track | team
+	Visibility      string    `json:"visibility"` // private | project | team
 	Links           []string  `json:"links"`
 	Backlinks       []NoteRef `json:"backlinks,omitempty"`
 	RevisionCount   int       `json:"revision_count"`
@@ -27,8 +29,62 @@ type Note struct {
 	LastCommitMsg   string    `json:"last_commit_msg,omitempty"`
 	LastAdded       int       `json:"last_added"`
 	LastRemoved     int       `json:"last_removed"`
+	PublishedRevNum int       `json:"published_rev_num,omitempty"`
+	PublishedTopic  string    `json:"published_topic,omitempty"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	CreatedAt       time.Time `json:"created_at"`
+}
+
+type ProjectFolder struct {
+	ID             string    `json:"id"`
+	TeamID         string    `json:"team_id"`
+	TrackID        string    `json:"track_id"`
+	Name           string    `json:"name"`
+	NormalizedName string    `json:"normalized_name"`
+	NoteCount      int       `json:"note_count"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type NotePublication struct {
+	ID              string    `json:"id"`
+	TeamID          string    `json:"team_id"`
+	NoteID          string    `json:"note_id"`
+	RevisionID      string    `json:"revision_id"`
+	RevNum          int       `json:"rev_num"`
+	Topic           string    `json:"topic"`
+	Title           string    `json:"title"`
+	Markdown        string    `json:"markdown"`
+	PublishedBy     string    `json:"published_by"`
+	PublishedByName string    `json:"published_by_name"`
+	TrackID         string    `json:"track_id,omitempty"`
+	Status          string    `json:"status"` // active | revoked
+	PublishedAt     time.Time `json:"published_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type SearchResult struct {
+	Type      string    `json:"type"` // note | publication | folder
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Path      string    `json:"path"`
+	Snippet   string    `json:"snippet"`
+	TrackID   string    `json:"track_id,omitempty"`
+	ItemID    string    `json:"item_id,omitempty"`
+	RevNum    int       `json:"rev_num,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func NormalizeVisibility(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "private":
+		return "private"
+	case "project", "track":
+		return "project"
+	case "team":
+		return "team"
+	default:
+		return "private"
+	}
 }
 
 type NoteRevision struct {

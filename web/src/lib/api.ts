@@ -291,6 +291,49 @@ export interface Note {
   last_commit_msg?: string
   last_added: number
   last_removed: number
+  folder_id?: string
+  folder_name?: string
+  published_rev_num?: number
+  published_topic?: string
+  updated_at: string
+}
+
+export interface ProjectFolder {
+  id: string
+  team_id: string
+  track_id: string
+  name: string
+  normalized_name: string
+  note_count: number
+  created_at: string
+}
+
+export interface NotePublication {
+  id: string
+  team_id: string
+  note_id: string
+  revision_id: string
+  rev_num: number
+  topic: string
+  title: string
+  markdown: string
+  published_by: string
+  published_by_name: string
+  track_id?: string
+  status: 'active' | 'revoked' | string
+  published_at: string
+  updated_at: string
+}
+
+export interface SearchResultItem {
+  type: 'note' | 'publication' | 'folder' | 'task' | 'project'
+  id: string
+  title: string
+  path: string
+  snippet: string
+  track_id?: string
+  item_id?: string
+  rev_num?: number
   updated_at: string
 }
 
@@ -466,5 +509,40 @@ export const api = {
   updateCategory: (id: string, payload: { name?: string; color?: string; description?: string }) =>
     req<NoteCategory>(`/api/v1/categories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteCategory: (id: string) => req(`/api/v1/categories/${id}`, { method: 'DELETE' }),
+  folders: (teamId: string, trackId: string) => {
+    const p = new URLSearchParams()
+    if (teamId) p.set('team_id', teamId)
+    if (trackId) p.set('track_id', trackId)
+    return req<ProjectFolder[]>(`/api/v1/folders?${p.toString()}`)
+  },
+  createFolder: (payload: { team_id: string; track_id: string; name: string }) =>
+    req<ProjectFolder>('/api/v1/folders', { method: 'POST', body: JSON.stringify(payload) }),
+  renameFolder: (id: string, name: string) =>
+    req<ProjectFolder>(`/api/v1/folders/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  deleteFolder: (id: string) =>
+    req<{ deleted: boolean; affected_notes: number }>(`/api/v1/folders/${id}`, { method: 'DELETE' }),
+  publications: (teamId: string, opts: { topic?: string; q?: string } = {}) => {
+    const p = new URLSearchParams()
+    if (teamId) p.set('team_id', teamId)
+    if (opts.topic) p.set('topic', opts.topic)
+    if (opts.q) p.set('q', opts.q)
+    return req<NotePublication[]>(`/api/v1/publications?${p.toString()}`)
+  },
+  publishNote: (noteId: string, payload: { revision_id?: string; topic?: string }) =>
+    req<NotePublication>(`/api/v1/notes/${noteId}/publish`, { method: 'POST', body: JSON.stringify(payload) }),
+  revokePublication: (noteId: string) =>
+    req<{ revoked: boolean }>(`/api/v1/notes/${noteId}/publish`, { method: 'DELETE' }),
+  searchNotes: (
+    opts: { teamId?: string; trackId?: string; q?: string; limit?: number; offset?: number },
+    extra?: RequestInit,
+  ) => {
+    const p = new URLSearchParams()
+    if (opts.teamId) p.set('team_id', opts.teamId)
+    if (opts.trackId) p.set('track_id', opts.trackId)
+    if (opts.q) p.set('q', opts.q)
+    if (opts.limit) p.set('limit', String(opts.limit))
+    if (opts.offset) p.set('offset', String(opts.offset))
+    return req<{ results: SearchResultItem[]; offset: number; limit: number }>(`/api/v1/search?${p.toString()}`, extra)
+  },
   graph: (teamId: string) => req<{ nodes: { id: string; label: string; collection: string }[]; edges: { source: string; target: string }[] }>(`/api/v1/graph?team_id=${teamId}`),
 }

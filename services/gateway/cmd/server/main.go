@@ -196,6 +196,11 @@ func main() {
 	r.Handle("/api/v1/notes/*", verifyAndForward(notesProxy))
 	r.Handle("/api/v1/categories", verifyAndForward(notesProxy))
 	r.Handle("/api/v1/categories/*", verifyAndForward(notesProxy))
+	r.Handle("/api/v1/folders", verifyAndForward(notesProxy))
+	r.Handle("/api/v1/folders/*", verifyAndForward(notesProxy))
+	r.Handle("/api/v1/publications", verifyAndForward(notesProxy))
+	r.Handle("/api/v1/publications/*", verifyAndForward(notesProxy))
+	r.Handle("/api/v1/search", verifyAndForward(notesProxy))
 	r.Handle("/api/v1/graph", verifyAndForward(notesProxy))
 	r.Handle("/api/v1/vault/*", verifyAndForward(notesProxy))
 

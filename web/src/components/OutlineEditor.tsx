@@ -102,7 +102,22 @@ function OutlineEditorInner({
   const [savedToast, setSavedToast] = useState('')
   const [showSlash, setShowSlash] = useState(false)
   const [serifMode, setSerifMode] = useState(() => localStorage.getItem('shareitup_serif') === '1')
-  const [propsOpen, setPropsOpen] = useState(true)
+  const [activePopover, setActivePopover] = useState<null | 'props' | 'history' | 'related' | 'share'>(null)
+  const [showFormatBar, setShowFormatBar] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [publishNotice, setPublishNotice] = useState('')
+
+  useEffect(() => {
+    if (!activePopover) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setActivePopover(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [activePopover])
 
   // Real-time collaboration state
   const [collabStatus, setCollabStatus] = useState<CollabStatus>('connecting')
@@ -661,50 +676,85 @@ function OutlineEditorInner({
             </span>
           </div>
 
-          {/* Edit | History & Diff segmented toggle */}
-          <div className="inline-flex rounded-lg p-0.5 bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs font-medium">
+          {/* Clean Redesign Top Actions: T | История | Связи | Поделиться */}
+          {saveStatus === 'saving' && (
+            <span className="text-xs text-[var(--text-tertiary)]">Сохраняем…</span>
+          )}
+          {saveStatus === 'error' && (
             <button
+              type="button"
+              onClick={() => void performAutosave(false)}
+              className="text-xs text-[var(--danger)] hover:underline"
+            >
+              Не сохранено · Повторить
+            </button>
+          )}
+          {view === 'history' ? (
+            <button
+              type="button"
               onClick={() => setView('edit')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
-                view === 'edit' ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-secondary)]'
-              }`}
+              className="h-8 px-3 rounded-md border border-[var(--border-default)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              {t('edit')}
+              ← Вернуться в редактор
             </button>
-            <button
-              onClick={handleOpenHistory}
-              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition-colors ${
-                view === 'history' ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              <History size={12} /> {t('historyAndDiff')} ({Math.max(note.revision_count || 1, revisions.length)})
-            </button>
-          </div>
-
-          {view === 'edit' && !readOnly && (
-            <>
+          ) : (
+            <div className="flex items-center gap-1 relative">
+              {!readOnly && (
+                <button
+                  type="button"
+                  title="Форматирование"
+                  onClick={() => setShowFormatBar((v) => !v)}
+                  className={`h-8 w-8 rounded-md inline-flex items-center justify-center text-xs font-serif font-semibold transition-colors ${
+                    showFormatBar
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  T
+                </button>
+              )}
               <button
-                onClick={toggleRawMode}
-                className="h-8 px-2.5 rounded-md border border-[var(--border-default)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-              >
-                {rawMode ? 'WYSIWYG' : 'MD'}
-              </button>
-              <select
-                value={visibility}
-                onChange={(e) => {
-                  const v = e.target.value as 'private' | 'track' | 'team'
-                  setVisibility(v)
-                  draftRef.current.visibility = v
-                  provider.sendMeta({ visibility: v })
-                  scheduleAutosave()
+                type="button"
+                onClick={() => {
+                  const next = activePopover === 'history' ? null : 'history'
+                  setActivePopover(next)
+                  if (next === 'history') {
+                    api.noteRevisions(note.id).then(setRevisions).catch(() => {})
+                  }
                 }}
-                className="h-8 px-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
+                className={`h-8 px-2.5 rounded-md inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
+                  activePopover === 'history'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
               >
-                <option value="team">Team</option>
-                <option value="track">Track</option>
-                <option value="private">Private</option>
-              </select>
-            </>
+                <History size={14} /> История
+              </button>
+              <button
+                type="button"
+                title="Связи и оглавление"
+                onClick={() => setActivePopover((v) => (v === 'related' ? null : 'related'))}
+                className={`h-8 w-8 rounded-md inline-flex items-center justify-center transition-colors ${
+                  activePopover === 'related'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Link2 size={14} />
+              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPublishNotice('')
+                    setActivePopover((v) => (v === 'share' ? null : 'share'))
+                  }}
+                  className="h-8 px-3 rounded-md bg-[var(--accent-soft)] text-[var(--accent-text)] hover:opacity-90 text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity"
+                >
+                  Поделиться
+                </button>
+              )}
+            </div>
           )}
           {readOnly && (
             <Badge tone="warning">
@@ -730,12 +780,12 @@ function OutlineEditorInner({
         </div>
       )}
 
-      {/* VIEW 1: OUTLINE-STYLE COLLABORATIVE WYSIWYG EDITOR */}
+      {/* VIEW 1: CLEAN CENTERED COLLABORATIVE EDITOR (NO PERMANENT SIDEBARS) */}
       {view === 'edit' && (
-        <div className="flex-1 min-h-0 grid lg:grid-cols-[1fr_270px] overflow-hidden">
-          <div className="flex flex-col min-h-0 overflow-hidden">
-            {/* Subtle Outline Formatting Bar */}
-            {!rawMode && !readOnly && editor && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            {/* Collapsible Formatting Bar (hidden by default, toggled via T button) */}
+            {showFormatBar && !rawMode && !readOnly && editor && (
               <div className="px-4 md:px-6 py-1.5 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/60 flex items-center gap-1 overflow-x-auto shrink-0 relative">
                 <button
                   type="button"
@@ -902,74 +952,28 @@ function OutlineEditorInner({
                   className="w-full text-3xl sm:text-4xl font-bold tracking-[-0.025em] bg-transparent outline-none placeholder:text-[var(--text-tertiary)]"
                 />
 
-                {/* Authentic Obsidian Collapsible YAML Properties Block */}
-                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)]/80 px-3.5 py-2.5 space-y-2">
+                {/* Clean Metadata Summary Row (matches editor.png / props.png) */}
+                <div className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] flex-wrap">
                   <button
                     type="button"
-                    onClick={() => setPropsOpen((v) => !v)}
-                    className="flex items-center justify-between w-full text-left text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    onClick={() => setActivePopover((v) => (v === 'props' ? null : 'props'))}
+                    className={`h-7 px-2 -ml-2 rounded-md inline-flex items-center gap-1.5 text-[13px] transition-colors ${
+                      activePopover === 'props'
+                        ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
                   >
-                    <span>{propsOpen ? '▾' : '▸'} Properties</span>
-                    <span className="font-mono text-[10.5px] text-[var(--text-tertiary)]">
-                      {markdown.trim() ? `${markdown.trim().split(/\s+/).length} words` : '0 words'}
-                    </span>
+                    <span>Свойства</span>
+                    <span className="text-[10px]">▾</span>
                   </button>
-                  {propsOpen && (
-                    <div className="space-y-1.5 pt-1 text-xs">
-                      <div className="flex items-center gap-3">
-                        <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">folder</span>
-                        {!readOnly && categories && categories.length > 0 ? (
-                          <select
-                            value={collection}
-                            onChange={(e) => {
-                              const nextCol = e.target.value
-                              setCollection(nextCol)
-                              draftRef.current.collection = nextCol
-                              scheduleAutosave()
-                            }}
-                            className="h-6 px-2.5 rounded-full border border-[var(--border-default)] bg-[var(--accent-soft)] text-[11px] font-medium text-[var(--accent-text)] outline-none hover:border-[var(--accent)]"
-                          >
-                            {!categories.some((c) => c.name === collection) && <option value={collection}>{collection}</option>}
-                            {categories.map((c) => (
-                              <option key={c.id} value={c.name}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <Badge tone="accent">{collection}</Badge>
-                        )}
-                      </div>
-                      {(note.item_title || linkedItemProgress?.itemTitle) && (
-                        <div className="flex items-center gap-3">
-                          <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">subject</span>
-                          <Badge tone="wikilink">[[{note.item_title || linkedItemProgress?.itemTitle}]]</Badge>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-3">
-                        <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">author</span>
-                        <div className="flex items-center gap-2 text-[11.5px] text-[var(--text-secondary)] flex-wrap">
-                          <Avatar name={note.author_name} size={18} />
-                          <span>{note.author_name}</span>
-                          <span className="text-[var(--text-tertiary)]">·</span>
-                          <span className="text-[var(--text-tertiary)]">{new Date(note.updated_at).toLocaleString()}</span>
-                        </div>
-                      </div>
-                      {note.latest_rev_num > 0 && (
-                        <div className="flex items-center gap-3">
-                          <span className="w-20 font-mono text-[11px] text-[var(--text-tertiary)] shrink-0">history</span>
-                          <button type="button" onClick={handleOpenHistory} className="inline-flex items-center gap-1.5 hover:opacity-85">
-                            <Badge tone="neutral">rev #{note.latest_rev_num}</Badge>
-                            <Badge tone="success">+{note.last_added}</Badge>
-                            <Badge tone="danger">-{note.last_removed}</Badge>
-                            {note.last_commit_msg && (
-                              <span className="text-[11px] text-[var(--text-tertiary)] truncate max-w-[240px]">“{note.last_commit_msg}”</span>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <span className="text-[var(--text-tertiary)]">·</span>
+                  <div className="inline-flex items-center gap-1.5">
+                    <Avatar name={note.author_name} size={20} />
+                    <span>{note.author_name}</span>
+                  </div>
+                  <span className="text-xs text-[var(--text-tertiary)]">
+                    {new Date(note.updated_at).toLocaleString()}
+                  </span>
                 </div>
 
                 {/* Obsidian Floating BubbleMenu on text selection */}
@@ -1027,223 +1031,279 @@ function OutlineEditorInner({
               </div>
             </div>
 
-            {/* Bottom Git Commit + Optional Progress Bar */}
-            {!readOnly && (
-              <div className="px-4 md:px-6 py-2.5 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-              <div className="flex-1 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-lg px-3 h-9">
-                <GitCommitHorizontal size={15} className="text-[var(--text-tertiary)] shrink-0" />
-                <input
-                  value={commitMsg}
-                  onChange={(e) => setCommitMsg(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-                  placeholder={t('commitMessagePlaceholder')}
-                  className="flex-1 bg-transparent text-xs outline-none"
-                />
-              </div>
+            {/* 410px Floating Popovers (all closed by default, only 1 open at a time, Escape closes) */}
+            {activePopover && (
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setActivePopover(null)}
+              />
+            )}
 
-              {linkedItemProgress && (
-                <div className="flex items-center gap-2 px-2.5 h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs">
-                  <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+            {activePopover === 'props' && (
+              <div className="absolute top-3 left-5 sm:left-10 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[15px] font-semibold">Свойства заметки</h3>
+                  <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
+                </div>
+                <div className="space-y-2.5 text-[13px]">
+                  <div className="flex items-center gap-3">
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Папка</span>
+                    {!readOnly && categories && categories.length > 0 ? (
+                      <select
+                        value={collection}
+                        onChange={(e) => {
+                          const nextCol = e.target.value
+                          setCollection(nextCol)
+                          draftRef.current.collection = nextCol
+                          scheduleAutosave()
+                        }}
+                        className="flex-1 h-9 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] text-[13px] outline-none focus:border-[var(--accent)]"
+                      >
+                        {!categories.some((c) => c.name === collection) && <option value={collection}>{collection}</option>}
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.name}>{c.name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-[var(--text-primary)]">{collection}</span>
+                    )}
+                  </div>
+                  {(note.item_title || linkedItemProgress?.itemTitle) && (
+                    <div className="flex items-center gap-3">
+                      <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Задача</span>
+                      <span className="text-[var(--wikilink)] font-medium truncate">{note.item_title || linkedItemProgress?.itemTitle}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-3">
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Доступ</span>
+                    {!readOnly ? (
+                      <select
+                        value={visibility}
+                        onChange={(e) => {
+                          const v = e.target.value as 'private' | 'track' | 'team'
+                          setVisibility(v)
+                          draftRef.current.visibility = v
+                          provider.sendMeta({ visibility: v })
+                          scheduleAutosave()
+                        }}
+                        className="flex-1 h-9 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] text-[13px] outline-none focus:border-[var(--accent)]"
+                      >
+                        <option value="private">Личный черновик</option>
+                        <option value="track">Участники проекта</option>
+                        <option value="team">Команда</option>
+                      </select>
+                    ) : (
+                      <span>{visibility}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Автор</span>
+                    <span className="text-[var(--text-primary)]">{note.author_name} · {new Date(note.updated_at).toLocaleString()}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Версия</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePopover('history')
+                        api.noteRevisions(note.id).then(setRevisions).catch(() => {})
+                      }}
+                      className="flex-1 flex items-center justify-between py-1 px-2 -mx-2 rounded-md hover:bg-[var(--bg-hover)] text-left"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span>№ {note.latest_rev_num || 1}</span>
+                        <span className="text-[var(--success)]">+{note.last_added}</span>
+                        <span className="text-[var(--danger)]">−{note.last_removed}</span>
+                      </span>
+                      <History size={14} className="text-[var(--text-secondary)]" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activePopover === 'history' && (
+              <div className="absolute top-3 right-5 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[15px] font-semibold">История версий</h3>
+                  <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
+                </div>
+                {!readOnly && (
+                  <div className="space-y-2.5">
                     <input
-                      type="checkbox"
-                      checked={updatePctEnabled}
-                      onChange={(e) => setUpdatePctEnabled(e.target.checked)}
+                      value={commitMsg}
+                      onChange={(e) => setCommitMsg(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSave()}
+                      placeholder="Что изменилось? Необязательно"
+                      className="w-full h-9 px-3 rounded-lg border border-[var(--border-default)] focus:border-[var(--accent)] bg-[var(--bg-canvas)] text-[13px] outline-none"
                     />
-                    <span className="text-[var(--text-secondary)]">{t('alsoSetProgress')}</span>
-                  </label>
-                  {updatePctEnabled && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleSave}
+                        disabled={saving}
+                        className="h-9 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold"
+                      >
+                        {saving ? 'Сохраняем…' : 'Сохранить версию'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <hr className="border-[var(--border-default)]" />
+                <div className="max-h-56 overflow-y-auto space-y-1">
+                  {revisions.length === 0 ? (
+                    <div className="text-xs text-[var(--text-tertiary)] py-2">Версия № {note.latest_rev_num || 1}</div>
+                  ) : (
+                    revisions.slice(0, 10).map((rev) => (
+                      <button
+                        key={rev.id}
+                        type="button"
+                        onClick={() => {
+                          setActivePopover(null)
+                          handleOpenHistory()
+                        }}
+                        className="w-full px-2 py-2 rounded-lg hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 text-left text-[13px]"
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <GitCommitHorizontal size={14} className="text-[var(--text-tertiary)] shrink-0" />
+                          <span className="truncate">№ {rev.rev_num} · {rev.commit_message || 'Без комментария'}</span>
+                        </span>
+                        <span className="text-[11px] text-[var(--text-tertiary)] shrink-0">
+                          {new Date(rev.created_at).toLocaleDateString()}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+                <div className="pt-1 border-t border-[var(--border-default)] flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePopover(null)
+                      handleOpenHistory()
+                    }}
+                    className="text-xs text-[var(--accent-text)] hover:underline"
+                  >
+                    Открыть сравнение версий →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activePopover === 'related' && (
+              <div className="absolute top-3 right-5 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[15px] font-semibold">На странице</h3>
+                  <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
+                </div>
+                {headings.length > 0 ? (
+                  <div className="space-y-0.5 max-h-44 overflow-y-auto">
+                    {headings.map((h, i) => (
+                      <div
+                        key={i}
+                        style={{ paddingLeft: `${(h.level - 1) * 10}px` }}
+                        className="py-1.5 px-2 rounded-md text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] truncate"
+                      >
+                        {h.text}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-[var(--text-tertiary)]">Заголовков пока нет</div>
+                )}
+                <hr className="border-[var(--border-default)]" />
+                <h4 className="text-[14px] font-semibold">Связанные заметки</h4>
+                <div className="space-y-1 max-h-44 overflow-y-auto">
+                  {(!note.backlinks || note.backlinks.length === 0) && (!note.links || note.links.length === 0) ? (
+                    <div className="text-xs text-[var(--text-tertiary)]">Связей пока нет</div>
+                  ) : (
                     <>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={newPct}
-                        onChange={(e) => setNewPct(Number(e.target.value))}
-                        className="w-20 accent-[var(--accent)]"
-                      />
-                      <span className="font-semibold text-[var(--accent)] w-8 text-right">{newPct}%</span>
+                      {(note.backlinks || []).map((bl) => (
+                        <button
+                          key={bl.id}
+                          type="button"
+                          onClick={() => {
+                            setActivePopover(null)
+                            handleOpenLinkedNote(bl.id)
+                          }}
+                          className="w-full px-2 py-1.5 rounded-md hover:bg-[var(--bg-hover)] flex items-center gap-2 text-left text-[13px]"
+                        >
+                          <Link2 size={14} className="text-[var(--text-secondary)] shrink-0" />
+                          <span className="truncate">{bl.title}</span>
+                        </button>
+                      ))}
+                      {(note.links || []).map((lk, i) => (
+                        <div key={i} className="px-2 py-1.5 text-[13px] text-[var(--wikilink)] flex items-center gap-2">
+                          <Link2 size={14} className="shrink-0" />
+                          <span className="truncate">{lk}</span>
+                        </div>
+                      ))}
                     </>
                   )}
                 </div>
-              )}
-
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0"
-              >
-                <Save size={14} /> {saving ? '…' : t('commitSave')}
-              </button>
-            </div>
-            )}
-          </div>
-
-          {/* Right Obsidian Inspector: Mini Local Graph + Live Editors + Bash + Outline + Backlinks */}
-          <div className="hidden lg:block border-l border-[var(--border-default)] bg-[var(--bg-sidebar)] p-4 overflow-y-auto space-y-5">
-            {/* Interactive Obsidian Local Graph Constellation */}
-            {(() => {
-              const neighbors: { id?: string; label: string; kind: 'link' | 'backlink' }[] = [
-                ...(note.backlinks || []).map((b) => ({ id: b.id, label: b.title, kind: 'backlink' as const })),
-                ...(note.links || [])
-                  .filter((l) => !(note.backlinks || []).some((b) => b.title.toLowerCase() === l.toLowerCase()))
-                  .map((l) => ({ label: l, kind: 'link' as const })),
-              ].slice(0, 6)
-              const cx = 132
-              const cy = 78
-              const rad = 52
-              return (
-                <div>
-                  <div className="ui-section-label mb-2 flex items-center justify-between">
-                    <span>Local Graph</span>
-                    <span className="font-mono text-[10px]">{neighbors.length} links</span>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-app)] overflow-hidden">
-                    <svg viewBox="0 0 264 156" className="w-full h-[146px] block">
-                      {neighbors.map((nb, idx) => {
-                        const angle = (idx / Math.max(1, neighbors.length)) * Math.PI * 2 - Math.PI / 2
-                        const nx = cx + Math.cos(angle) * rad * 1.35
-                        const ny = cy + Math.sin(angle) * rad * 0.92
-                        const strokeCol = nb.kind === 'backlink' ? 'var(--success)' : 'var(--wikilink)'
-                        return (
-                          <g
-                            key={`${nb.kind}-${idx}`}
-                            onClick={() => nb.id && handleOpenLinkedNote(nb.id)}
-                            className={nb.id ? 'cursor-pointer' : ''}
-                          >
-                            <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={strokeCol} strokeOpacity={0.5} strokeWidth={1.4} />
-                            <circle cx={nx} cy={ny} r={5} fill={strokeCol} />
-                            <text
-                              x={nx}
-                              y={ny + (ny > cy ? 13 : -9)}
-                              textAnchor="middle"
-                              fill="var(--text-secondary)"
-                              fontSize={9}
-                            >
-                              {nb.label.length > 15 ? `${nb.label.slice(0, 14)}…` : nb.label}
-                            </text>
-                          </g>
-                        )
-                      })}
-                      <circle cx={cx} cy={cy} r={16} fill="var(--accent)" fillOpacity={0.18} />
-                      <circle cx={cx} cy={cy} r={7} fill="var(--accent-text)" stroke="var(--text-primary)" strokeWidth={1.8} />
-                      <text x={cx} y={cy + 20} textAnchor="middle" fill="var(--text-primary)" fontSize={9.5} fontWeight={600}>
-                        {(title || 'Untitled').length > 18 ? `${(title || 'Untitled').slice(0, 17)}…` : title || 'Untitled'}
-                      </text>
-                    </svg>
-                  </div>
-                </div>
-              )
-            })()}
-            {codeSnippets.length > 0 && (
-              <div>
-                <div className="text-[11px] font-semibold uppercase text-[var(--text-tertiary)] mb-2 flex items-center gap-1.5">
-                  <Terminal size={12} className="text-[var(--purple)]" /> {t('commandsInDoc')} ({codeSnippets.length})
-                </div>
-                <div className="space-y-2">
-                  {codeSnippets.map((sn, idx) => (
-                    <div key={idx} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
-                      <div className="px-2.5 py-1 bg-[var(--bg-subtle)] border-b border-[var(--border-default)] flex items-center justify-between text-[10px]">
-                        <span className="font-mono text-[var(--text-tertiary)] uppercase">{sn.lang}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(sn.code)
-                            setCopiedIdx(idx)
-                            window.setTimeout(() => setCopiedIdx((c) => (c === idx ? null : c)), 1600)
-                          }}
-                          className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
-                        >
-                          {copiedIdx === idx ? (
-                            <>
-                              <Check size={11} className="text-[var(--success)]" /> {t('copied')}
-                            </>
-                          ) : (
-                            <>
-                              <Copy size={11} /> {t('copySnippet')}
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <pre className="p-2 text-[11px] font-mono overflow-x-auto max-h-24 text-[var(--text-primary)] whitespace-pre-wrap break-all">
-                        {sn.code}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
               </div>
             )}
 
-            {uniquePeers.length > 0 && (
-              <div>
-                <div className="text-[11px] font-semibold uppercase text-[var(--text-tertiary)] mb-2">
-                  {t('liveSync')} ({uniquePeers.length})
+            {activePopover === 'share' && (
+              <div className="absolute top-3 right-5 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[15px] font-semibold">Поделиться</h3>
+                  <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
                 </div>
-                <div className="space-y-1.5">
-                  {uniquePeers.map((p) => (
-                    <div key={p.userId} className="flex items-center gap-2 text-xs">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: p.color }} />
-                      <span className="truncate font-medium">{p.name}</span>
-                    </div>
-                  ))}
+                <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                  В базу знаний команды попадёт версия № {note.latest_rev_num || 1}. Новые правки останутся в проекте.
+                </p>
+                <div className="px-3 py-2 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] text-[13px] text-[var(--text-primary)]">
+                  База знаний / {note.folder_name || collection || 'General'}
                 </div>
-              </div>
-            )}
-
-            <div className={uniquePeers.length > 0 ? 'border-t border-[var(--border-default)] pt-4' : ''}>
-              <div className="text-[11px] font-semibold uppercase text-[var(--text-tertiary)] mb-2">On this page</div>
-              {headings.length === 0 ? (
-                <p className="text-xs text-[var(--text-tertiary)]">Add headings (# or ##) to build an outline.</p>
-              ) : (
-                <div className="space-y-1">
-                  {headings.map((h, i) => (
-                    <div
-                      key={i}
-                      className="text-xs text-[var(--text-secondary)] truncate"
-                      style={{ paddingLeft: `${(h.level - 1) * 10}px` }}
-                    >
-                      {h.text}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="border-t border-[var(--border-default)] pt-4">
-              <div className="text-[11px] font-semibold uppercase text-[var(--text-tertiary)] mb-2 flex items-center gap-1">
-                <Link2 size={12} /> Links ({note.links?.length || 0})
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(note.links || []).length === 0 ? (
-                  <span className="text-xs text-[var(--text-tertiary)]">Type [[Note title]] to link</span>
-                ) : (
-                  note.links.map((l) => <Badge key={l} tone="accent">[[{l}]]</Badge>)
+                {publishNotice && (
+                  <div className="text-xs text-[var(--success)]">{publishNotice}</div>
                 )}
-              </div>
-            </div>
-
-            <div className="border-t border-[var(--border-default)] pt-4">
-              <div className="text-[11px] font-semibold uppercase text-[var(--text-tertiary)] mb-2">
-                {t('backlinks')} ({note.backlinks?.length || 0})
-              </div>
-              <div className="space-y-2">
-                {(note.backlinks || []).length === 0 ? (
-                  <span className="text-xs text-[var(--text-tertiary)]">No backlinks yet</span>
-                ) : (
-                  note.backlinks!.map((bl) => (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(window.location.href)
+                      setPublishNotice('Ссылка скопирована')
+                    }}
+                    className="h-9 px-3 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    Копировать ссылку
+                  </button>
+                  <div className="flex items-center gap-2">
                     <button
-                      key={bl.id}
-                      onClick={() => handleOpenLinkedNote(bl.id)}
-                      className="w-full text-left p-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--accent)]"
+                      type="button"
+                      onClick={() => setActivePopover(null)}
+                      className="h-9 px-3 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                     >
-                      <div className="text-xs font-medium flex items-center gap-1.5">
-                        <FileText size={12} className="text-[var(--accent)]" /> {bl.title}
-                      </div>
-                      <div className="text-[11px] text-[var(--text-tertiary)] truncate mt-0.5">{bl.snippet}</div>
+                      Отмена
                     </button>
-                  ))
-                )}
+                    <button
+                      type="button"
+                      disabled={publishing}
+                      onClick={async () => {
+                        setPublishing(true)
+                        setPublishNotice('')
+                        try {
+                          await api.publishNote(note.id, {
+                            revision_id: note.latest_rev_id,
+                            topic: note.folder_name || collection || 'General',
+                          })
+                          setPublishNotice('Опубликовано в базе знаний')
+                        } catch {
+                          setPublishNotice('Не удалось опубликовать')
+                        } finally {
+                          setPublishing(false)
+                        }
+                      }}
+                      className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold"
+                    >
+                      {publishing ? 'Публикуем…' : 'Опубликовать'}
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       )}
