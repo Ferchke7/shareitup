@@ -179,10 +179,13 @@ export function LibraryAndEditorPage({
   }
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="h-12 md:h-[52px] px-4 md:px-6 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0">
+    <div className="flex flex-col h-full bg-[var(--bg-canvas)]">
+      {/* 51px Breadcrumb / Action Bar (matches Figma screen 10) */}
+      <div className="h-[51px] px-5 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0 text-[13px] text-[var(--text-secondary)]">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium">{t('library')}</span>
+          <span>Команда</span>
+          <span className="text-[var(--text-tertiary)]">/</span>
+          <span className="text-[var(--text-primary)] font-medium">База знаний</span>
           {isGuest && (
             <Badge tone="warning">
               <Lock size={11} className="mr-1" /> {t('guestReadOnly')}
@@ -192,194 +195,123 @@ export function LibraryAndEditorPage({
         <div className="flex items-center gap-2">
           <a
             href={`/api/v1/vault/export?team_id=${teamId}`}
-            className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+            className="h-8 px-2.5 rounded-md text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5"
           >
-            <Download size={14} /> <span className="hidden sm:inline">{t('exportVault')}</span>
+            <Download size={14} /> <span className="hidden sm:inline">Экспорт</span>
           </a>
           {!isGuest && (
-            <>
-              <button
-                onClick={openCreateCategory}
-                className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Folder size={14} className="text-[var(--accent)]" /> <span className="hidden sm:inline">{t('newCategory')}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setNewCol(collection || categories[0]?.name || 'Engineering')
-                  setShowNew(true)
-                }}
-                className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Plus size={14} /> {t('newNote')}
-              </button>
-            </>
+            <button
+              onClick={() => {
+                setNewCol(collection || categories[0]?.name || 'General')
+                setShowNew(true)
+              }}
+              className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <Plus size={14} /> Новая заметка
+            </button>
           )}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 space-y-5">
-        {/* Search bar + Filter status */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-1 min-w-[220px] max-w-md h-9 px-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]">
-            <Search size={14} className="text-[var(--text-tertiary)] shrink-0" />
-            <input
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Поиск по базе знаний, bash-командам, заметкам…"
-              className="flex-1 bg-transparent text-xs outline-none"
-            />
-            {searchQ && (
-              <button onClick={() => setSearchQ('')} className="text-[11px] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
-                ×
-              </button>
-            )}
+      {/* Centered Paper Canvas (matches Figma screen 10) */}
+      <div className="flex-1 overflow-y-auto px-6 sm:px-8 py-10 sm:py-12">
+        <div className="max-w-[780px] mx-auto space-y-6">
+          <div className="space-y-1.5">
+            <h1 className="text-[32px] font-bold tracking-[-0.03em] text-[var(--text-primary)] leading-tight">
+              База знаний
+            </h1>
+            <p className="text-[14px] text-[var(--text-secondary)]">
+              Опубликованные версии и заметки из проектов команды
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCollection('')}
-              className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors ${
-                collection === ''
-                  ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
-                  : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-secondary)]'
-              }`}
-            >
-              {t('allCategories')} ({notes.length})
-            </button>
-          </div>
-        </div>
 
-        {/* Custom + Starter Categories Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-          {categories.map((cat) => {
-            const active = collection === cat.name
-            return (
-              <div
-                key={cat.id}
-                onClick={() => setCollection(active ? '' : cat.name)}
-                className={`group p-3.5 md:p-4 rounded-xl border text-left transition-colors cursor-pointer relative ${
-                  active
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
-                    : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-semibold text-sm min-w-0">
-                    <Folder size={16} style={{ color: cat.color || 'var(--accent)' }} className="shrink-0" />
-                    <span className="truncate">{cat.name}</span>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Badge tone="neutral">{cat.note_count}</Badge>
-                    {!isGuest && (
-                      <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={(e) => openEditCategory(cat, e)}
-                          title="Edit category"
-                          className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
-                        >
-                          <Pencil size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteCategory(cat, e)}
-                          title="Delete category"
-                          className="p-1 rounded hover:bg-[var(--danger-soft)] text-[var(--danger)]"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                {cat.description && (
-                  <p className="text-[11px] text-[var(--text-tertiary)] mt-1.5 line-clamp-1">{cat.description}</p>
-                )}
-              </div>
-            )
-          })}
-
-          {!isGuest && (
-            <button
-              onClick={openCreateCategory}
-              className="p-3.5 md:p-4 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-sidebar)]/60 hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/30 text-left transition-colors flex flex-col justify-center"
-            >
-              <div className="flex items-center gap-2 font-semibold text-sm text-[var(--accent)]">
-                <Plus size={16} /> {t('newCategory')}
-              </div>
-              <div className="text-[11px] text-[var(--text-tertiary)] mt-1">
-                Напр.: Pentest, Linux / Bash, Сети
-              </div>
-            </button>
-          )}
-        </div>
-
-        {/* Notes List */}
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] divide-y divide-[var(--border-default)]">
-          {notes.length === 0 ? (
-            <div className="p-8 text-center text-sm text-[var(--text-tertiary)] space-y-2">
-              <p>
-                {collection
-                  ? `В категории «${collection}» пока нет документов.`
-                  : `Документов пока нет. Создайте общую заметку или шпаргалку команд для команды.`}
-              </p>
-              {!isGuest && (
-                <button
-                  onClick={() => {
-                    setNewCol(collection || categories[0]?.name || 'Engineering')
-                    setShowNew(true)
-                  }}
-                  className="h-8 px-3 rounded-md bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1"
-                >
-                  <Plus size={13} /> {t('newNote')}
+          {/* Search & Topic Filter Row */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-[440px] h-10 px-3.5 rounded-lg border border-[var(--border-default)] focus-within:border-[var(--accent)] bg-[var(--bg-canvas)]">
+              <input
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="Поиск по названию и тексту"
+                className="flex-1 bg-transparent text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+              />
+              {searchQ && (
+                <button onClick={() => setSearchQ('')} className="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
+                  ×
                 </button>
               )}
             </div>
-          ) : (
-            notes.map((n) => (
-              <button
-                key={n.id}
-                onClick={() => openNote(n.id)}
-                className="w-full px-4 md:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--bg-subtle)] text-left"
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  <FileText size={16} className="text-[var(--accent)] mt-0.5 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-medium truncate">{n.title}</span>
-                      <Badge tone="neutral">{n.collection}</Badge>
-                      {n.markdown?.includes('```') && (
-                        <Badge tone="purple">
-                          <Terminal size={10} className="mr-1" /> code/bash
-                        </Badge>
-                      )}
+            <select
+              value={collection}
+              onChange={(e) => setCollection(e.target.value)}
+              className="h-10 px-3 rounded-lg border border-transparent hover:bg-[var(--bg-hover)] bg-transparent text-[13px] font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+            >
+              <option value="">Все темы</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.name} className="bg-[var(--bg-surface)]">
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Clean 3-Column Table (Материал | Тема | Обновлено) */}
+          <div className="pt-2">
+            <div className="grid grid-cols-[1fr_140px_110px] gap-4 pb-2.5 border-b border-[var(--border-default)] text-[12px] text-[var(--text-tertiary)]">
+              <span>Материал</span>
+              <span className="hidden sm:block">Тема</span>
+              <span className="text-right">Обновлено</span>
+            </div>
+
+            {notes.length === 0 ? (
+              <div className="py-12 text-center text-[13px] text-[var(--text-tertiary)] space-y-3">
+                <p>
+                  {collection
+                    ? `В теме «${collection}» пока нет материалов.`
+                    : 'Материалов пока нет. Создайте первую заметку.'}
+                </p>
+                {!isGuest && (
+                  <button
+                    onClick={() => {
+                      setNewCol(collection || categories[0]?.name || 'General')
+                      setShowNew(true)
+                    }}
+                    className="h-9 px-4 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={14} /> Новая заметка
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border-default)]">
+                {notes.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => openNote(n.id)}
+                    className="w-full py-4 grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_140px_110px] gap-4 items-center text-left hover:bg-[var(--bg-sidebar)]/60 -mx-2 px-2 rounded-lg transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[15px] font-semibold text-[var(--text-primary)] truncate">
+                        {n.title}
+                      </div>
+                      <div className="text-[12.5px] text-[var(--text-secondary)] mt-0.5 truncate">
+                        {n.folder_name || n.collection || 'Общее'} / Версия {n.latest_rev_num || 1}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-wrap text-xs text-[var(--text-tertiary)] mt-0.5">
-                      <Avatar name={n.author_name} src={n.author_avatar_url} size={16} />
-                      <span>{n.author_name}</span>
-                      {n.last_commit_msg && <span className="truncate max-w-[240px]">· “{n.last_commit_msg}”</span>}
-                      {n.item_title && <Badge tone="accent">{n.item_title}</Badge>}
+                    <div className="hidden sm:block text-[13px] text-[var(--text-secondary)] truncate">
+                      {n.folder_name || n.collection || '—'}
                     </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {n.revision_count > 0 && (
-                    <span className="hidden sm:inline-flex items-center gap-1 text-xs font-mono">
-                      <span className="text-[var(--success)]">+{n.last_added}</span>
-                      <span className="text-[var(--danger)]">-{n.last_removed}</span>
-                    </span>
-                  )}
-                  <Badge tone="neutral">
-                    <History size={11} className="mr-1" /> {n.revision_count || 1}
-                  </Badge>
-                </div>
-              </button>
-            ))
-          )}
+                    <div className="text-[13px] text-[var(--text-secondary)] text-right whitespace-nowrap">
+                      {new Date(n.updated_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Modal: Borderless Obsidian "New Note" Vault Composer */}
       {showNew && (
         <Modal
           size="lg"

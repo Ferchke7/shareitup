@@ -836,9 +836,10 @@ function OutlineEditorInner({
                 <button
                   type="button"
                   onClick={() => insertBlock('wiki')}
-                  className="ml-1 h-7 px-2 rounded-md text-xs font-medium text-[var(--wikilink)] hover:bg-[var(--wikilink-soft)] shrink-0"
+                  title="Ссылка на заметку"
+                  className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                 >
-                  [[link]]
+                  <Link2 size={15} />
                 </button>
                 <button
                   type="button"

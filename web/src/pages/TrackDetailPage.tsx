@@ -30,7 +30,7 @@ import { useI18n } from '../i18n'
 import { Avatar, Badge, Kbd, Modal, ProgressBar, ProgressRing } from '../components/UI'
 import { OutlineEditor } from '../components/OutlineEditor'
 
-type Tab = 'items' | 'docs' | 'schedule' | 'pace' | 'participants' | 'history'
+type Tab = 'today' | 'items' | 'docs' | 'schedule' | 'pace' | 'participants' | 'history'
 
 const TASK_STATUSES = [
   { value: 'todo', label: 'Todo', tone: 'neutral' as const },
@@ -76,7 +76,7 @@ export function TrackDetailPage({
   onBack: () => void
 }) {
   const { t } = useI18n()
-  const [tab, setTab] = useState<Tab>('items')
+  const [tab, setTab] = useState<Tab>('today')
   const [modeFilter, setModeFilter] = useState<'all' | 'shared_progress' | 'assigned_task'>('all')
   const [docFilter, setDocFilter] = useState<'all' | 'items' | 'track'>('all')
   const [eventCatFilter, setEventCatFilter] = useState<string>('all')
@@ -1064,12 +1064,13 @@ export function TrackDetailPage({
         <div className="flex items-center gap-5 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0">
           {(
             [
-              ['items', `${t('items')} (${snap.items.length})`],
-              ['docs', `${t('notes')} (${trackDocs.length})`],
-              ['schedule', t('schedule')],
+              ['today', 'Сегодня'],
+              ['schedule', 'Расписание'],
+              ['items', `Задачи (${snap.items.length})`],
+              ['docs', `Материалы (${trackDocs.length})`],
               ['pace', t('paceBoard')],
-              ['participants', `${t('participants')} (${snap.participants.length})`],
-              ['history', `${t('history')} (${trackEvents.length})`],
+              ['participants', `Команда (${snap.participants.length})`],
+              ['history', `История (${trackEvents.length})`],
             ] as [Tab, string][]
           ).map(([k, lbl]) => (
             <button
@@ -1090,6 +1091,149 @@ export function TrackDetailPage({
       {/* Tab Body */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
         {/* TAB 1: SUBJECTS & JIRA-STYLE TASKS */}
+        {/* TAB 0: СЕГОДНЯ (matches Figma screen 09) */}
+        {tab === 'today' && (() => {
+          const focusList = sched?.todays_focus || []
+          const topFocus = focusList[0]
+          const topItem = topFocus ? snap.items.find((i) => i.id === topFocus.item_id) : undefined
+          const topDoc = topItem ? trackDocs.find((d) => d.item_id === topItem.id) : trackDocs[0]
+          const todayStr = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
+          const todayCap = sched?.today_available ?? 0
+          return (
+            <div className="max-w-[780px] mx-auto py-4 space-y-8">
+              <div className="space-y-1.5">
+                <h1 className="text-[32px] font-bold tracking-[-0.03em] text-[var(--text-primary)] leading-tight">
+                  Сегодня
+                </h1>
+                <p className="text-[14px] text-[var(--text-secondary)]">
+                  <span className="capitalize">{todayStr}</span>
+                  <span className="mx-2 text-[var(--text-tertiary)]">/</span>
+                  <span>{todayCap > 0 ? `${todayCap} ч на сегодня` : 'Выходной · 0 ч'}</span>
+                </p>
+              </div>
+
+              {topFocus && topItem ? (
+                <div className="rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2 text-[13px]">
+                    <span className="text-[var(--accent-text)] font-medium">
+                      {topItem.group_name || snap.track.title}
+                      {topFocus.is_critical ? ' / Критический путь' : ''}
+                    </span>
+                    <span className="text-[var(--text-secondary)]">{topFocus.hours_today} ч</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2 className="text-[22px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+                      {topFocus.title}
+                    </h2>
+                    <p className="text-[14px] text-[var(--text-secondary)]">
+                      {topItem.description || `Прогресс: ${topFocus.from_percent}% → цель ${topFocus.target_percent}%`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 pt-1 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => openProgress(topItem)}
+                      className="h-10 px-5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold"
+                    >
+                      Открыть задание
+                    </button>
+                    {topDoc && (
+                      <button
+                        type="button"
+                        onClick={() => openNoteById(topDoc.id)}
+                        className="text-[13px] font-medium text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
+                      >
+                        {topDoc.title} ↗
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-6 space-y-3">
+                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                    {todayCap <= 0 ? 'На сегодня не запланировано рабочих часов' : 'На сегодня все доступные задачи выполнены'}
+                  </div>
+                  <p className="text-[13px] text-[var(--text-secondary)]">
+                    {todayCap <= 0
+                      ? 'Вы можете настроить рабочие часы в календаре или перейти к общему плану проекта.'
+                      : 'Отличная работа! Посмотрите общий план проекта или добавьте новую задачу.'}
+                  </p>
+                  <div className="flex items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={openMyPlanModal}
+                      className="h-9 px-4 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold"
+                    >
+                      Настроить календарь
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('schedule')}
+                      className="h-9 px-3 rounded-lg text-xs text-[var(--accent-text)] hover:bg-[var(--bg-hover)] font-medium"
+                    >
+                      Открыть расписание →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* План на день */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[18px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+                    План на день
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setTab('schedule')}
+                    className="text-[13px] font-medium text-[var(--accent-text)] hover:underline"
+                  >
+                    Весь план →
+                  </button>
+                </div>
+                <div className="border-t border-[var(--border-default)] divide-y divide-[var(--border-default)]">
+                  {(focusList.length > 0 ? focusList : snap.items.slice(0, 5).map((it) => ({
+                    item_id: it.id,
+                    title: it.title,
+                    from_percent: it.my_percent,
+                    target_percent: 100,
+                    hours_today: it.norm_hours,
+                    is_critical: false,
+                  }))).map((f, idx) => {
+                    const it = snap.items.find((x) => x.id === f.item_id)
+                    const done = (it?.my_percent ?? f.from_percent) >= 100
+                    const inProg = !done && idx === 0
+                    return (
+                      <button
+                        key={f.item_id}
+                        type="button"
+                        onClick={() => it && openProgress(it)}
+                        className="w-full py-4 flex items-center gap-4 text-left hover:bg-[var(--bg-sidebar)]/60 -mx-2 px-2 rounded-lg transition-colors"
+                      >
+                        <span className="w-6 text-[13px] font-mono text-[var(--text-tertiary)] shrink-0">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className={`flex-1 text-[14px] font-medium truncate ${done ? 'line-through text-[var(--text-tertiary)]' : 'text-[var(--text-primary)]'}`}>
+                          {f.title}
+                        </span>
+                        <span className={`w-24 text-[13px] shrink-0 ${inProg ? 'text-[var(--accent-text)] font-medium' : 'text-[var(--text-secondary)]'}`}>
+                          {done ? 'Готово' : inProg ? 'В работе' : 'Далее'}
+                        </span>
+                        <span className="w-16 text-right text-[13px] text-[var(--text-secondary)] shrink-0">
+                          {f.hours_today} ч
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="text-[12.5px] text-[var(--text-tertiary)] pt-1">
+                  После проверки отметьте результат. План пересчитается с учётом оставшегося времени.
+                </p>
+              </div>
+            </div>
+          )
+        })()}
+
         {tab === 'items' && (
           <div className="space-y-4">
             {sched?.bottleneck && (

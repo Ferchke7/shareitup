@@ -4,6 +4,7 @@ import {
   Layers,
   Mail,
   BookOpen,
+  Calendar,
   Share2,
   Settings,
   Gauge,
@@ -530,27 +531,43 @@ export default function App() {
     ])
   )
 
+  const currentProjectId = activeTrackId || tracks[0]?.id || ''
+
   const sidebarContent = (
-    <div className="flex flex-col h-full p-2.5 gap-1.5 select-none">
-      {/* Vault switcher + Live Notification Bell */}
-      <div className="flex items-center gap-1.5 px-1.5 py-1">
-        <div className="w-6 h-6 rounded-md bg-[var(--accent)] text-white flex items-center justify-center font-semibold text-[11px] shrink-0">
-          {activeTeamName[0].toUpperCase()}
-        </div>
-        <select
-          value={teamId}
-          onChange={(e) => loadWorkspace(e.target.value)}
-          className="flex-1 min-w-0 bg-transparent text-xs font-semibold tracking-tight outline-none truncate"
-        >
-          {teams.map((tm) => (
-            <option key={tm.id} value={tm.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-              {tm.name}
+    <div className="flex flex-col h-full px-3 pb-3 select-none bg-[var(--bg-sidebar)] text-[var(--text-secondary)]">
+      {/* Project Switcher Row (52px, matches Figma) */}
+      <div className="h-[52px] flex items-center gap-2 px-1 shrink-0">
+        <Layers size={18} className="text-[var(--accent)] shrink-0" />
+        {tracks.length > 0 ? (
+          <select
+            value={currentProjectId}
+            onChange={(e) => {
+              const id = e.target.value
+              if (id === '__new__') {
+                setShowNewTrack(true)
+                return
+              }
+              openTrack(id)
+            }}
+            className="flex-1 min-w-0 bg-transparent text-[14px] font-semibold text-[var(--text-primary)] tracking-[-0.01em] outline-none truncate cursor-pointer"
+          >
+            {tracks.map((tr) => (
+              <option key={tr.id} value={tr.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                {tr.title}
+              </option>
+            ))}
+            <option value="__new__" className="bg-[var(--bg-surface)] text-[var(--accent-text)]">
+              + Новый проект…
             </option>
-          ))}
-        </select>
-        <button onClick={() => setShowNewTeam(true)} title={t('createTeam')} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] shrink-0">
-          <Plus size={13} />
-        </button>
+          </select>
+        ) : (
+          <button
+            onClick={() => setShowNewTrack(true)}
+            className="flex-1 min-w-0 text-left text-[14px] font-semibold text-[var(--text-primary)] truncate"
+          >
+            {activeTeamName}
+          </button>
+        )}
         <NotificationBell
           notifications={notifications}
           connected={sseConnected}
@@ -564,187 +581,205 @@ export default function App() {
         />
       </div>
 
-      {/* Vault File Filter */}
-      <div className="flex items-center gap-1.5 px-2 h-7 rounded-md border border-[var(--border-default)] bg-[var(--bg-app)]">
-        <Search size={12} className="text-[var(--text-tertiary)] shrink-0" />
-        <input
-          value={treeFilter}
-          onChange={(e) => setTreeFilter(e.target.value)}
-          placeholder="Filter vault files…"
-          className="flex-1 min-w-0 bg-transparent text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
-        />
-        {treeFilter ? (
-          <button onClick={() => setTreeFilter('')} className="text-[11px] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
-            ×
-          </button>
-        ) : (
-          <button onClick={() => setSearchOpen(true)} title="Quick Switcher">
-            <Kbd className="!py-0.5 !px-1 !text-[9.5px]">⌘K</Kbd>
-          </button>
-        )}
+      {/* Search Trigger Field (matches Figma Поиск ⌘K) */}
+      <button
+        type="button"
+        onClick={() => setSearchOpen(true)}
+        className="w-full h-[34px] px-2.5 mb-3 rounded-[7px] border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] flex items-center gap-2 text-[13px] text-[var(--text-secondary)] transition-colors shrink-0"
+      >
+        <Search size={15} className="text-[var(--text-secondary)] shrink-0" />
+        <span className="flex-1 text-left">Поиск</span>
+        <span className="text-[12px] text-[var(--text-tertiary)]">⌘K</span>
+      </button>
+
+      {/* Primary Project Navigation: Сегодня & План проекта */}
+      <div className="space-y-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            if (currentProjectId) {
+              openTrack(currentProjectId)
+            } else {
+              go('home')
+            }
+          }}
+          className={`w-full h-[33px] px-2 rounded-[6px] flex items-center gap-2.5 text-[13px] transition-colors ${
+            page === 'home'
+              ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Calendar size={15} className="shrink-0" />
+          <span className="truncate">Сегодня</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (currentProjectId) {
+              openTrack(currentProjectId)
+            } else {
+              go('tracks')
+            }
+          }}
+          className={`w-full h-[33px] px-2 rounded-[6px] flex items-center gap-2.5 text-[13px] transition-colors ${
+            page === 'track' || page === 'tracks'
+              ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Layers size={15} className="shrink-0" />
+          <span className="truncate">План проекта</span>
+        </button>
       </div>
 
-      {/* Scrollable Obsidian Vault File Tree + Active Tracks */}
-      <div className="flex-1 overflow-y-auto space-y-3 pr-0.5 pt-1">
-        {/* Vault Folders & Notes Tree */}
-        <div className="space-y-0.5">
-          <div className="flex items-center justify-between px-2 py-0.5">
-            <button onClick={() => go('library')} className="ui-section-label hover:text-[var(--text-primary)] transition-colors">
-              Материалы ({vaultNotes.length})
-            </button>
-            <div className="flex items-center gap-1">
-              {activeTrackId && (
-                <button
-                  onClick={() => {
-                    setNewFolderErr('')
-                    setNewFolderConflictId(null)
-                    setNewFolderOpen(true)
-                  }}
-                  title="Новая папка"
-                  className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                >
-                  <Folder size={12} />
-                </button>
-              )}
-              <button onClick={() => go('library')} title={t('newNote')} className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]">
-                <Plus size={12} />
-              </button>
-            </div>
-          </div>
-          {projectFolders.length > 0 && (
-            <div className="space-y-0.5 pb-1">
-              {projectFolders.map((pf) => {
-                const pfNotes = filteredVaultNotes.filter((n) => n.folder_id === pf.id)
-                const collapsed = !!collapsedFolders[pf.id] && !treeFilter.trim()
-                return (
-                  <div key={pf.id}>
-                    <button
-                      onClick={() => setCollapsedFolders((prev) => ({ ...prev, [pf.id]: !prev[pf.id] }))}
-                      className="w-full h-7 px-1.5 rounded-md flex items-center justify-between gap-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/60 hover:text-[var(--text-primary)] transition-colors"
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        {collapsed ? <ChevronRight size={12} className="text-[var(--text-tertiary)] shrink-0" /> : <ChevronDown size={12} className="text-[var(--text-tertiary)] shrink-0" />}
-                        <Folder size={13} className="text-[var(--accent-text)] shrink-0" />
-                        <span className="truncate font-medium">{pf.name}</span>
-                      </span>
-                      <span className="text-[10px] font-mono text-[var(--text-tertiary)]">{pfNotes.length}</span>
-                    </button>
-                    {!collapsed && pfNotes.length > 0 && (
-                      <div className="ml-3 pl-2 border-l border-[var(--border-default)]/80 space-y-0.5 mt-0.5">
-                        {pfNotes.map((n) => {
-                          const isActive = page === 'library' && openNoteId === n.id
-                          return (
-                            <button
-                              key={n.id}
-                              onClick={() => openVaultNote(n.id, n.title)}
-                              className={`w-full h-7 px-2 rounded-md flex items-center gap-1.5 text-[11.5px] transition-colors ${
-                                isActive
-                                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
-                                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/60 hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              <FileText size={11} className="text-[var(--text-tertiary)] shrink-0" />
-                              <span className="truncate text-left">{n.title}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          )}
-          {folderNames.length === 0 ? (
-            <button
-              onClick={() => go('library')}
-              className="w-full px-2.5 py-1.5 rounded-md text-[11.5px] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]/60 text-left"
-            >
-              + Create first vault note…
-            </button>
-          ) : (
-            folderNames.map((fname) => {
-              const notesInFolder = filteredVaultNotes.filter((n) => (n.collection || 'General') === fname)
-              if (treeFilter.trim() && notesInFolder.length === 0) return null
-              const collapsed = !!collapsedFolders[fname] && !treeFilter.trim()
-              const catMeta = vaultCategories.find((c) => c.name === fname)
-              return (
-                <div key={fname}>
-                  <button
-                    onClick={() => setCollapsedFolders((prev) => ({ ...prev, [fname]: !prev[fname] }))}
-                    className="w-full h-7 px-1.5 rounded-md flex items-center justify-between gap-1.5 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/60 hover:text-[var(--text-primary)] transition-colors"
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      {collapsed ? <ChevronRight size={12} className="text-[var(--text-tertiary)] shrink-0" /> : <ChevronDown size={12} className="text-[var(--text-tertiary)] shrink-0" />}
-                      <Folder size={13} style={{ color: catMeta?.color || 'var(--accent-text)' }} className="shrink-0" />
-                      <span className="truncate font-medium">{fname}</span>
-                    </span>
-                    <span className="text-[10px] font-mono text-[var(--text-tertiary)]">{notesInFolder.length}</span>
-                  </button>
-                  {!collapsed && notesInFolder.length > 0 && (
-                    <div className="ml-3 pl-2 border-l border-[var(--border-default)]/80 space-y-0.5 mt-0.5">
-                      {notesInFolder.map((n) => {
-                        const isActive = page === 'library' && openNoteId === n.id
-                        const hasCode = n.markdown?.includes('```')
-                        return (
-                          <button
-                            key={n.id}
-                            onClick={() => openVaultNote(n.id, n.title)}
-                            className={`w-full h-7 px-2 rounded-md flex items-center gap-1.5 text-[11.5px] transition-colors ${
-                              isActive
-                                ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium ring-1 ring-[var(--accent)]/40'
-                                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/60 hover:text-[var(--text-primary)]'
-                            }`}
-                          >
-                            {hasCode ? <Terminal size={11} className="text-[var(--accent-text)] shrink-0" /> : <FileText size={11} className="text-[var(--text-tertiary)] shrink-0" />}
-                            <span className="truncate text-left">{n.title}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )
-            })
-          )}
-        </div>
+      <hr className="border-0 border-t border-[var(--border-default)] my-3.5 shrink-0" />
 
-        {/* Active Tracks & APS */}
-        <div className="space-y-0.5 pt-1 border-t border-[var(--border-default)]/70">
-          <div className="flex items-center justify-between px-2 py-0.5">
-            <button onClick={() => go('tracks')} className="ui-section-label hover:text-[var(--text-primary)]">
-              {t('myTracks')} ({tracks.length})
-            </button>
-            <button onClick={() => { setShowNewTrack(true); setDrawerOpen(false) }} title={t('newTrack')} className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
-              <Plus size={12} />
-            </button>
-          </div>
-          {tracks.map((tr) => (
-            <button
-              key={tr.id}
-              onClick={() => openTrack(tr.id)}
-              className={`w-full h-7 px-2 rounded-md flex items-center gap-2 text-[11.5px] transition-colors ${
-                page === 'track' && activeTrackId === tr.id
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium ring-1 ring-[var(--accent)]/40'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/60 hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{
-                  background:
-                    tr.kind === 'tasks' ? 'var(--purple)' : tr.kind === 'individual' ? 'var(--success)' : 'var(--accent)',
+      {/* Scrollable Project Materials Tree */}
+      <div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5">
+        <div className="flex items-center justify-between px-2 pb-1.5">
+          <span className="text-[12px] font-semibold text-[var(--text-secondary)]">Материалы проекта</span>
+          <div className="flex items-center gap-0.5">
+            {currentProjectId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTrackId(currentProjectId)
+                  setNewFolderErr('')
+                  setNewFolderConflictId(null)
+                  setNewFolderOpen(true)
                 }}
-              />
-              <span className="truncate flex-1 text-left">{tr.title}</span>
-              <span className="text-[10.5px] font-mono text-[var(--success)]">{tr.my_progress}%</span>
+                title="Новая папка"
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <Folder size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => go('library')}
+              title="Новая заметка"
+              className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <Plus size={14} />
             </button>
-          ))}
+          </div>
         </div>
 
-        {/* Quick Nav for Mobile/Drawer */}
-        <div className="lg:hidden space-y-0.5 pt-2 border-t border-[var(--border-default)]">
-          <NavBtn id="home" icon={Home} label={t('home')} />
+        {/* Project-scoped folders (P0/P1) */}
+        {projectFolders.map((pf) => {
+          const pfNotes = filteredVaultNotes.filter((n) => n.folder_id === pf.id)
+          const collapsed = !!collapsedFolders[pf.id]
+          return (
+            <div key={pf.id}>
+              <button
+                type="button"
+                onClick={() => setCollapsedFolders((prev) => ({ ...prev, [pf.id]: !prev[pf.id] }))}
+                className="w-full h-[33px] px-1.5 rounded-[6px] flex items-center gap-2 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)] transition-colors"
+              >
+                {collapsed ? <ChevronRight size={14} className="shrink-0" /> : <ChevronDown size={14} className="shrink-0" />}
+                <Folder size={15} className="shrink-0" />
+                <span className="truncate flex-1 text-left">{pf.name}</span>
+              </button>
+              {!collapsed && pfNotes.length > 0 && (
+                <div className="ml-4 pl-1.5 border-l border-[var(--border-default)] space-y-0.5 my-0.5">
+                  {pfNotes.map((n) => {
+                    const isActive = page === 'library' && openNoteId === n.id
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => openVaultNote(n.id, n.title)}
+                        className={`w-full h-[33px] px-2 rounded-[6px] flex items-center gap-2 text-[13px] transition-colors ${
+                          isActive
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <FileText size={14} className="shrink-0" />
+                        <span className="truncate text-left">{n.title}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        })}
+
+        {/* Existing collections/folders */}
+        {folderNames.map((fname) => {
+          const notesInFolder = filteredVaultNotes.filter((n) => !n.folder_id && (n.collection || 'General') === fname)
+          if (notesInFolder.length === 0 && projectFolders.length > 0) return null
+          const collapsed = !!collapsedFolders[fname]
+          return (
+            <div key={fname}>
+              <button
+                type="button"
+                onClick={() => setCollapsedFolders((prev) => ({ ...prev, [fname]: !prev[fname] }))}
+                className="w-full h-[33px] px-1.5 rounded-[6px] flex items-center gap-2 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)] transition-colors"
+              >
+                {collapsed ? <ChevronRight size={14} className="shrink-0" /> : <ChevronDown size={14} className="shrink-0" />}
+                <Folder size={15} className="shrink-0" />
+                <span className="truncate flex-1 text-left">{fname}</span>
+              </button>
+              {!collapsed && notesInFolder.length > 0 && (
+                <div className="ml-4 pl-1.5 border-l border-[var(--border-default)] space-y-0.5 my-0.5">
+                  {notesInFolder.map((n) => {
+                    const isActive = page === 'library' && openNoteId === n.id
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => openVaultNote(n.id, n.title)}
+                        className={`w-full h-[33px] px-2 rounded-[6px] flex items-center gap-2 text-[13px] transition-colors ${
+                          isActive
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <FileText size={14} className="shrink-0" />
+                        <span className="truncate text-left">{n.title}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        })}
+
+        <hr className="border-0 border-t border-[var(--border-default)] my-3.5" />
+
+        {/* Team Knowledge Base & Personal Drafts (matches Figma) */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenNoteId(undefined)
+            go('library')
+          }}
+          className={`w-full h-[33px] px-2 rounded-[6px] flex items-center gap-2.5 text-[13px] transition-colors ${
+            page === 'library' && !openNoteId
+              ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <BookOpen size={15} className="shrink-0" />
+          <span className="truncate">База знаний</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenNoteId(undefined)
+            go('library')
+          }}
+          className="w-full h-[33px] px-2 rounded-[6px] flex items-center gap-2.5 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)] transition-colors"
+        >
+          <FileText size={15} className="shrink-0" />
+          <span className="truncate">Мои черновики</span>
+        </button>
+
+        {/* Mobile Drawer Extra Nav */}
+        <div className="lg:hidden space-y-0.5 pt-2 border-t border-[var(--border-default)] mt-2">
           <NavBtn id="graph" icon={Share2} label={t('graph')} />
           <NavBtn id="invites" icon={Mail} label={t('invitations')} count={pendingInvites.length || undefined} />
           <NavBtn id="profile" icon={Gauge} label={t('planningProfile')} />
@@ -752,52 +787,51 @@ export default function App() {
         </div>
       </div>
 
-      {/* Bottom Vault User Footer */}
-      <div className="flex items-center justify-between pt-2 px-1 border-t border-[var(--border-default)]">
-        <div className="flex items-center gap-2 min-w-0">
-          <Avatar name={user.name} src={user.avatar_url} color={user.avatar_color} size={24} />
-          <div className="min-w-0">
-            <div className="text-[11.5px] font-medium truncate">{user.name}</div>
-            <div className="text-[10px] text-[var(--text-tertiary)] truncate">@{user.username || user.email}</div>
-          </div>
+      {/* Compact Team Switcher at Bottom (only if multiple teams) */}
+      {teams.length > 1 && (
+        <div className="pt-2 border-t border-[var(--border-default)] flex items-center gap-1.5">
+          <select
+            value={teamId}
+            onChange={(e) => loadWorkspace(e.target.value)}
+            className="flex-1 min-w-0 bg-transparent text-[12px] text-[var(--text-secondary)] outline-none truncate"
+          >
+            {teams.map((tm) => (
+              <option key={tm.id} value={tm.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                {tm.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowNewTeam(true)}
+            title={t('createTeam')}
+            className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)]"
+          >
+            <Plus size={12} />
+          </button>
         </div>
-        <button
-          onClick={async () => {
-            await api.logout()
-            resetWorkspace()
-            setUser(null)
-          }}
-          title={t('signOut')}
-          className="p-1.5 rounded text-[var(--text-tertiary)] hover:text-[var(--danger)]"
-        >
-          <LogOut size={13} />
-        </button>
-      </div>
+      )}
     </div>
   )
 
   return (
     <div className="h-[100dvh] flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Far-Left Obsidian Activity Ribbon (lg+) */}
-      <aside className="hidden lg:flex w-[44px] shrink-0 bg-[var(--bg-app)] border-r border-[var(--border-default)] flex-col items-center py-2.5 gap-1.5">
+      {/* Far-Left Activity Ribbon (49px, matches Figma) */}
+      <aside className="hidden lg:flex w-[49px] shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-default)] flex-col items-center pt-2.5 pb-4 gap-2">
         <button
           onClick={() => setSidebarCollapsed((v) => !v)}
-          title={sidebarCollapsed ? 'Show Vault Explorer' : 'Collapse Vault Explorer'}
-          className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
-            !sidebarCollapsed ? 'text-[var(--text-primary)] bg-[var(--bg-subtle)]/70' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-          }`}
+          title={sidebarCollapsed ? 'Показать проводник' : 'Свернуть проводник'}
+          className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
         >
-          <PanelLeft size={15} />
+          <PanelLeft size={18} />
         </button>
-        <div className="w-5 h-px bg-[var(--border-default)] my-0.5" />
         {(
           [
-            ['library', BookOpen, t('library')],
-            ['graph', Share2, t('graph')],
-            ['home', Home, t('home')],
-            ['tracks', Layers, t('tracks')],
-            ['profile', Gauge, t('planningProfile')],
-            ['invites', Mail, t('invitations')],
+            ['library', BookOpen, 'Материалы'],
+            ['graph', Share2, 'Граф'],
+            ['tracks', Layers, 'Проекты'],
+            ['profile', Gauge, 'Нагрузка'],
+            ['invites', Mail, 'Приглашения'],
           ] as [Page, React.ComponentType<{ size?: number }>, string][]
         ).map(([id, Icon, lbl]) => {
           const active = page === id || (id === 'tracks' && page === 'track')
@@ -806,52 +840,57 @@ export default function App() {
               key={id}
               onClick={() => go(id)}
               title={lbl}
-              className={`relative w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+              className={`relative w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
                 active
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] ring-1 ring-[var(--accent)]/50'
-                  : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
-              <Icon size={16} />
+              <Icon size={18} />
               {id === 'invites' && pendingInvites.length > 0 && (
                 <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--danger)]" />
               )}
             </button>
           )
         })}
-        <button
-          onClick={() => setSearchOpen(true)}
-          title="Quick Switcher (⌘K)"
-          className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--accent-text)] hover:bg-[var(--bg-hover)]"
-        >
-          <Search size={15} />
-        </button>
 
         <div className="flex-1" />
 
         <button
           onClick={() => setDark(!dark)}
-          title={dark ? 'Switch to Paper Light' : 'Switch to Obsidian Dark'}
-          className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+          title={dark ? 'Светлая тема' : 'Тёмная тема'}
+          className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         >
-          {dark ? <Sun size={15} /> : <Moon size={15} />}
+          {dark ? <Sun size={18} /> : <Moon size={18} />}
         </button>
         <button
           onClick={() => go('settings')}
-          title={t('settings')}
-          className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+          title="Настройки"
+          className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
             page === 'settings'
               ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-              : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
           }`}
         >
-          <Settings size={15} />
+          <Settings size={18} />
+        </button>
+        <button
+          onClick={() => go('settings')}
+          title={user.name}
+          className="w-[29px] h-[29px] rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold text-[11px] flex items-center justify-center mt-0.5"
+        >
+          {user.name
+            .split(/\s+/)
+            .map((w) => w[0])
+            .join('')
+            .slice(0, 2)
+            .toUpperCase()}
         </button>
       </aside>
 
-      {/* Collapsible Vault File Explorer (lg+) */}
+      {/* Collapsible Project Sidebar (246px, matches Figma) */}
       {!sidebarCollapsed && (
-        <aside className="hidden lg:block w-[248px] shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-default)]">
+        <aside className="hidden lg:block w-[246px] shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-default)]">
           {sidebarContent}
         </aside>
       )}
@@ -1434,47 +1473,59 @@ export default function App() {
         </Modal>
       )}
 
-      {/* Modal: Obsidian ⌘K Quick Switcher & Command Palette */}
+      {/* Modal: ⌘K Search (matches Figma screens 11-13) */}
       {searchOpen && (() => {
         const filteredTracks = tracks.filter((tr) => tr.title.toLowerCase().includes(searchQ.toLowerCase()))
         const showTracks = searchScope === 'all' || searchScope === 'tracks'
         const showNotes = searchScope === 'all' || searchScope === 'notes'
+        const previewNote = searchNotes[0] || null
         return (
-          <div className="fixed inset-0 z-50 flex items-start justify-center ui-overlay pt-[10vh] p-4" onClick={() => setSearchOpen(false)}>
+          <div className="fixed inset-0 z-50 flex items-start justify-center ui-overlay pt-[9vh] p-4" onClick={() => setSearchOpen(false)}>
             <div
-              className="w-full max-w-[600px] rounded-2xl ui-modal overflow-hidden flex flex-col"
+              className="w-full max-w-[780px] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-canvas)] shadow-[var(--shadow-modal)] overflow-hidden flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Search Bar */}
-              <div className="px-4 sm:px-5 h-13 flex items-center gap-3">
-                <Search size={16} className="text-[var(--accent-text)] shrink-0" />
+              <div className="px-6 h-14 flex items-center gap-3 border-b border-[var(--border-default)]">
                 <input
                   autoFocus
+                  role="combobox"
+                  aria-expanded="true"
+                  aria-label="Поиск"
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder={`${t('quickSearch')} · notes, tracks, commands…`}
-                  className="flex-1 bg-transparent !border-0 !shadow-none !p-0 text-[15px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
+                  placeholder="Поиск по заметкам, задачам и проектам…"
+                  className="flex-1 bg-transparent text-[17px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
                 />
-                <Kbd>ESC</Kbd>
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(false)}
+                  className="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] px-1.5 py-0.5 rounded"
+                >
+                  Esc
+                </button>
               </div>
 
-              {/* Scope Filter Pills */}
-              <div className="px-4 sm:px-5 pb-3 border-b border-[var(--border-default)] flex items-center gap-1.5 flex-wrap">
+              {/* Scope & Type Tabs */}
+              <div className="px-6 py-3 border-b border-[var(--border-default)] flex items-center gap-4 flex-wrap text-[13px]">
+                <span className="px-3 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium text-xs">
+                  Вся команда ▾
+                </span>
                 {(
                   [
-                    ['all', `All · ${filteredTracks.length + searchNotes.length}`],
-                    ['notes', `${t('notes')} · ${searchNotes.length}`],
-                    ['tracks', `${t('tracks')} · ${filteredTracks.length}`],
+                    ['all', 'Всё'],
+                    ['notes', 'Заметки'],
+                    ['tracks', 'Проекты'],
                   ] as const
                 ).map(([sc, lbl]) => (
                   <button
                     key={sc}
                     type="button"
                     onClick={() => setSearchScope(sc)}
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors ${
+                    className={`text-[13px] transition-colors ${
                       searchScope === sc
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] ring-1 ring-[var(--accent)]/50'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        ? 'text-[var(--accent-text)] font-semibold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {lbl}
@@ -1482,130 +1533,119 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Results List */}
-              <div role="listbox" aria-label="Результаты поиска" className="max-h-[380px] overflow-y-auto p-2 space-y-2">
-                {searchError && (
-                  <div className="px-3 py-2.5 rounded-xl bg-[var(--danger-soft)] text-[var(--danger)] text-xs flex items-center justify-between gap-2">
-                    <span>{searchError}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSearchQ((q) => q + '')}
-                      className="px-2 py-1 rounded-md bg-[var(--bg-canvas)] text-[var(--text-primary)] font-medium"
-                    >
-                      Повторить
-                    </button>
-                  </div>
-                )}
-                {searchLoading && (
-                  <div className="px-3 py-2 text-xs text-[var(--text-tertiary)]">Поиск…</div>
-                )}
-                {showNotes && (
-                  <div>
-                    <div className="px-2.5 py-1 ui-section-label">
-                      {searchQ.trim() ? `${t('notes')} (${searchNotes.length})` : 'Недавние заметки'}
+              {/* Two-Column Body: Results + Live Preview */}
+              <div className="grid md:grid-cols-[1.2fr_1fr] min-h-[300px] max-h-[420px]">
+                <div role="listbox" aria-label="Результаты поиска" className="overflow-y-auto p-4 space-y-2 border-r border-[var(--border-default)]">
+                  {searchError && (
+                    <div className="px-3 py-2.5 rounded-xl bg-[var(--danger-soft)] text-[var(--danger)] text-xs flex items-center justify-between gap-2">
+                      <span>{searchError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSearchQ((q) => q + '')}
+                        className="px-2 py-1 rounded-md bg-[var(--bg-canvas)] text-[var(--text-primary)] font-medium"
+                      >
+                        Повторить
+                      </button>
                     </div>
-                    {searchNotes.length === 0 && !searchLoading ? (
-                      <div className="px-3 py-3 text-xs text-[var(--text-tertiary)]">Ничего не найдено</div>
-                    ) : (
-                      <div className="space-y-0.5">
-                        {searchNotes.map((n, idx) => (
+                  )}
+                  {searchLoading && (
+                    <div className="px-2 py-1 text-xs text-[var(--text-tertiary)]">Поиск…</div>
+                  )}
+                  {showNotes && (
+                    <div>
+                      <div className="px-2 pb-1.5 text-xs text-[var(--text-tertiary)]">
+                        {searchQ.trim() ? `${searchNotes.length} результатов` : 'Недавние'}
+                      </div>
+                      {searchNotes.length === 0 && !searchLoading ? (
+                        <div className="px-2 py-3 text-xs text-[var(--text-tertiary)]">Ничего не найдено</div>
+                      ) : (
+                        <div className="space-y-1">
+                          {searchNotes.map((n, idx) => (
+                            <button
+                              key={n.id}
+                              role="option"
+                              aria-selected={idx === 0 && !!searchQ}
+                              onClick={() => {
+                                setSearchOpen(false)
+                                openVaultNote(n.id, n.title)
+                              }}
+                              className={`w-full px-3 py-2.5 rounded-xl text-left transition-colors ${
+                                idx === 0
+                                  ? 'bg-[var(--accent-soft)]'
+                                  : 'hover:bg-[var(--bg-sidebar)]'
+                              }`}
+                            >
+                              <div className={`text-[14px] font-semibold truncate ${idx === 0 ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>
+                                {n.title}
+                              </div>
+                              <div className="text-[12px] text-[var(--text-tertiary)] truncate mt-0.5">
+                                Заметка / {n.collection || 'Общее'}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {showTracks && filteredTracks.length > 0 && (
+                    <div className="pt-2">
+                      <div className="px-2 pb-1.5 text-xs text-[var(--text-tertiary)]">Проекты</div>
+                      <div className="space-y-1">
+                        {filteredTracks.map((tr) => (
                           <button
-                            key={n.id}
+                            key={tr.id}
                             role="option"
-                            aria-selected={idx === 0 && !!searchQ}
                             onClick={() => {
                               setSearchOpen(false)
-                              setOpenNoteId(n.id)
-                              go('library')
+                              openTrack(tr.id)
                             }}
-                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-left text-[13px] transition-colors group ${
-                              idx === 0 && searchQ
-                                ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/40'
-                                : 'hover:bg-[var(--accent-soft)]/70'
-                            }`}
+                            className="w-full px-3 py-2 rounded-xl hover:bg-[var(--bg-sidebar)] text-left"
                           >
-                            <span className="flex items-center gap-2.5 min-w-0">
-                              <FileText size={14} className="text-[var(--accent-text)] shrink-0" />
-                              <span className="font-medium text-[var(--text-primary)] truncate">{n.title}</span>
-                              <span className="text-[11px] text-[var(--text-tertiary)] truncate hidden sm:inline">
-                                {n.item_title || n.collection}
-                              </span>
-                            </span>
-                            <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)] shrink-0">
-                              ↵ Open
-                            </span>
+                            <div className="text-[14px] font-medium text-[var(--text-primary)] truncate">{tr.title}</div>
+                            <div className="text-[12px] text-[var(--text-tertiary)]">Проект · {tr.my_progress}%</div>
                           </button>
                         ))}
                       </div>
-                    )}
-                  </div>
-                )}
-
-                {showTracks && filteredTracks.length > 0 && (
-                  <div>
-                    <div className="px-2.5 py-1 ui-section-label">{t('tracks')}</div>
-                    <div className="space-y-0.5">
-                      {filteredTracks.map((tr) => (
-                        <button
-                          key={tr.id}
-                          onClick={() => { setSearchOpen(false); openTrack(tr.id) }}
-                          className="w-full px-3 py-2 rounded-xl hover:bg-[var(--accent-soft)]/70 flex items-center justify-between gap-3 text-left text-[13px] transition-colors group"
-                        >
-                          <span className="flex items-center gap-2.5 min-w-0">
-                            <Layers size={14} className="text-[var(--success)] shrink-0" />
-                            <span className="font-medium text-[var(--text-primary)] truncate">{tr.title}</span>
-                            <span className="text-[11px] font-mono text-[var(--text-tertiary)]">{tr.my_progress}%</span>
-                          </span>
-                          <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)] shrink-0">
-                            ↵ Jump
-                          </span>
-                        </button>
-                      ))}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
-                {/* Quick Actions */}
-                <div>
-                  <div className="px-2.5 py-1 ui-section-label">Quick Actions</div>
-                  <div className="space-y-0.5">
-                    <button
-                      onClick={() => {
-                        setSearchOpen(false)
-                        setShowNewTrack(true)
-                      }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-[var(--accent-soft)]/70 flex items-center justify-between text-left text-[13px] transition-colors group"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Sparkles size={14} className="text-[var(--accent-text)]" />
-                        <span className="font-medium text-[var(--text-primary)]">{t('newTrack')}</span>
-                      </span>
-                      <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)]">Action</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setSearchOpen(false)
-                        go('graph')
-                      }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-[var(--accent-soft)]/70 flex items-center justify-between text-left text-[13px] transition-colors group"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Share2 size={14} className="text-[var(--wikilink)]" />
-                        <span className="font-medium text-[var(--text-primary)]">{t('graph')}</span>
-                      </span>
-                      <span className="font-mono text-[10.5px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-text)]">Vault</span>
-                    </button>
-                  </div>
+                {/* Right Preview Pane (matches Figma screen 12) */}
+                <div className="hidden md:flex flex-col p-5 bg-[var(--bg-canvas)] overflow-y-auto">
+                  <div className="text-xs text-[var(--text-tertiary)] mb-3">Предпросмотр</div>
+                  {previewNote ? (
+                    <div className="space-y-3 flex-1">
+                      <div className="text-[15px] font-bold text-[var(--text-primary)]">{previewNote.title}</div>
+                      <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed line-clamp-6">
+                        {previewNote.markdown || 'Пустая заметка'}
+                      </p>
+                      <div className="text-xs text-[var(--text-tertiary)] pt-2">
+                        {new Date(previewNote.updated_at).toLocaleString()}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false)
+                          openVaultNote(previewNote.id, previewNote.title)
+                        }}
+                        className="text-[13px] font-medium text-[var(--accent-text)] hover:underline inline-flex items-center gap-1 pt-1"
+                      >
+                        Открыть заметку ↗
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-[var(--text-tertiary)]">Выберите результат для предпросмотра</div>
+                  )}
                 </div>
               </div>
 
-              {/* Keyboard Footer */}
-              <div className="px-4 py-2.5 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5"><Kbd>↵</Kbd> Open</span>
-                  <span className="inline-flex items-center gap-1.5"><Kbd>⌘K</Kbd> Toggle</span>
+              {/* Footer */}
+              <div className="px-6 h-11 border-t border-[var(--border-default)] flex items-center justify-between text-xs text-[var(--text-tertiary)]">
+                <div className="flex items-center gap-4">
+                  <span>↑↓ Выбрать</span>
+                  <span>Enter Открыть</span>
                 </div>
-                <span className="font-mono text-[10.5px]">ShareItUp Vault</span>
+                <span className="text-[var(--accent-text)] font-medium">&gt; Команды</span>
               </div>
             </div>
           </div>
