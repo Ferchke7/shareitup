@@ -126,6 +126,15 @@ export function TrackDetailPage({
   const [dayOffHours, setDayOffHours] = useState('0')
   const [dayOffReason, setDayOffReason] = useState('')
   const [planSaving, setPlanSaving] = useState(false)
+  const [pendingQuickFix, setPendingQuickFix] = useState<{
+    kind: string
+    label: string
+    value: string
+    scope: string
+    summary: string
+    daysOff?: { date: string; available_hours: number; reason: string }[]
+  } | null>(null)
+  const [applyingQuickFix, setApplyingQuickFix] = useState(false)
 
   // Live 25m Focus Timer for Today's Focus Cockpit
   const [focusItemId, setFocusItemId] = useState<string | null>(null)
@@ -323,16 +332,6 @@ export function TrackDetailPage({
       setPlanSaving(false)
     }
   }
-
-  const [pendingQuickFix, setPendingQuickFix] = useState<{
-    kind: string
-    label: string
-    value: string
-    scope: string
-    summary: string
-    daysOff?: { date: string; available_hours: number; reason: string }[]
-  } | null>(null)
-  const [applyingQuickFix, setApplyingQuickFix] = useState(false)
 
   const applyQuickFix = (qf: { kind: string; label: string; value: string }) => {
     if (qf.kind === 'extend_deadline') {
