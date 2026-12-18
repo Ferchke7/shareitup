@@ -500,6 +500,7 @@ export default function App() {
   }
 
   const onLocaleChange = (l: Locale) => {
+    setUser((u) => (u ? { ...u, locale: l } : u))
     api.setLocale(l).catch(() => {})
   }
 
@@ -1047,6 +1048,7 @@ export default function App() {
           </button>
           <div className="flex-1" />
           <div className="pb-1 pr-1 flex items-center gap-2 shrink-0">
+            <LangSwitcher onChange={onLocaleChange} />
             <button
               onClick={() => setSearchOpen(true)}
               className="h-6 px-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] hover:border-[var(--border-strong)] text-[11px] text-[var(--text-tertiary)] inline-flex items-center gap-1.5"

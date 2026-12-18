@@ -688,6 +688,7 @@ export function SettingsPage({
                           type="button"
                           onClick={() => {
                             setLocale(l)
+                            api.setLocale(l).catch(() => {})
                             scheduleProfileSave({ locale: l })
                           }}
                           className={`px-3 py-1 rounded-md font-medium uppercase ${
