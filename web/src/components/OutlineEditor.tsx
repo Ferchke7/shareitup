@@ -678,7 +678,7 @@ function OutlineEditorInner({
 
           {/* Clean Redesign Top Actions: T | История | Связи | Поделиться */}
           {saveStatus === 'saving' && (
-            <span className="text-xs text-[var(--text-tertiary)]">Сохраняем…</span>
+            <span className="text-xs text-[var(--text-tertiary)]">{t('saving')}</span>
           )}
           {saveStatus === 'error' && (
             <button
@@ -686,7 +686,7 @@ function OutlineEditorInner({
               onClick={() => void performAutosave(false)}
               className="text-xs text-[var(--danger)] hover:underline"
             >
-              Не сохранено · Повторить
+              {t('notSavedRetry')}
             </button>
           )}
           {view === 'history' ? (
@@ -695,14 +695,14 @@ function OutlineEditorInner({
               onClick={() => setView('edit')}
               className="h-8 px-3 rounded-md border border-[var(--border-default)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              ← Вернуться в редактор
+              {t('backToEditor')}
             </button>
           ) : (
             <div className="flex items-center gap-1 relative">
               {!readOnly && (
                 <button
                   type="button"
-                  title="Форматирование"
+                  title={t('formatting')}
                   onClick={() => setShowFormatBar((v) => !v)}
                   className={`h-8 w-8 rounded-md inline-flex items-center justify-center text-xs font-serif font-semibold transition-colors ${
                     showFormatBar
@@ -728,11 +728,11 @@ function OutlineEditorInner({
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
-                <History size={14} /> История
+                <History size={14} /> {t('history')}
               </button>
               <button
                 type="button"
-                title="Связи и оглавление"
+                title={t('linksAndToc')}
                 onClick={() => setActivePopover((v) => (v === 'related' ? null : 'related'))}
                 className={`h-8 w-8 rounded-md inline-flex items-center justify-center transition-colors ${
                   activePopover === 'related'
@@ -751,7 +751,7 @@ function OutlineEditorInner({
                   }}
                   className="h-8 px-3 rounded-md bg-[var(--accent-soft)] text-[var(--accent-text)] hover:opacity-90 text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity"
                 >
-                  Поделиться
+                  {t('share')}
                 </button>
               )}
             </div>
@@ -836,7 +836,7 @@ function OutlineEditorInner({
                 <button
                   type="button"
                   onClick={() => insertBlock('wiki')}
-                  title="Ссылка на заметку"
+                  title={t('noteLinkTitle')}
                   className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                 >
                   <Link2 size={15} />
@@ -964,7 +964,7 @@ function OutlineEditorInner({
                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                     }`}
                   >
-                    <span>Свойства</span>
+                    <span>{t('properties')}</span>
                     <span className="text-[10px]">▾</span>
                   </button>
                   <span className="text-[var(--text-tertiary)]">·</span>
@@ -1043,12 +1043,12 @@ function OutlineEditorInner({
             {activePopover === 'props' && (
               <div className="absolute top-3 left-5 sm:left-10 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[15px] font-semibold">Свойства заметки</h3>
+                  <h3 className="text-[15px] font-semibold">{t('noteProperties')}</h3>
                   <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
                 </div>
                 <div className="space-y-2.5 text-[13px]">
                   <div className="flex items-center gap-3">
-                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Папка</span>
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">{t('folderLabel')}</span>
                     {!readOnly && categories && categories.length > 0 ? (
                       <select
                         value={collection}
@@ -1071,12 +1071,12 @@ function OutlineEditorInner({
                   </div>
                   {(note.item_title || linkedItemProgress?.itemTitle) && (
                     <div className="flex items-center gap-3">
-                      <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Задача</span>
+                      <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">{t('taskLabel')}</span>
                       <span className="text-[var(--wikilink)] font-medium truncate">{note.item_title || linkedItemProgress?.itemTitle}</span>
                     </div>
                   )}
                   <div className="flex items-center gap-3">
-                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Доступ</span>
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">{t('accessLabel')}</span>
                     {!readOnly ? (
                       <select
                         value={visibility}
@@ -1089,20 +1089,20 @@ function OutlineEditorInner({
                         }}
                         className="flex-1 h-9 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] text-[13px] outline-none focus:border-[var(--accent)]"
                       >
-                        <option value="private">Личный черновик</option>
-                        <option value="track">Участники проекта</option>
-                        <option value="team">Команда</option>
+                        <option value="private">{t('visPrivate')}</option>
+                        <option value="track">{t('visTrack')}</option>
+                        <option value="team">{t('visTeam')}</option>
                       </select>
                     ) : (
                       <span>{visibility}</span>
                     )}
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Автор</span>
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">{t('authorLabel')}</span>
                     <span className="text-[var(--text-primary)]">{note.author_name} · {new Date(note.updated_at).toLocaleString()}</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">Версия</span>
+                    <span className="w-24 text-xs text-[var(--text-secondary)] shrink-0">{t('versionLabel')}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1126,7 +1126,7 @@ function OutlineEditorInner({
             {activePopover === 'history' && (
               <div className="absolute top-3 right-5 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[15px] font-semibold">История версий</h3>
+                  <h3 className="text-[15px] font-semibold">{t('versionHistory')}</h3>
                   <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
                 </div>
                 {!readOnly && (
@@ -1135,7 +1135,7 @@ function OutlineEditorInner({
                       value={commitMsg}
                       onChange={(e) => setCommitMsg(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-                      placeholder="Что изменилось? Необязательно"
+                      placeholder={t('whatChangedOptional')}
                       className="w-full h-9 px-3 rounded-lg border border-[var(--border-default)] focus:border-[var(--accent)] bg-[var(--bg-canvas)] text-[13px] outline-none"
                     />
                     <div className="flex justify-end">
@@ -1145,7 +1145,7 @@ function OutlineEditorInner({
                         disabled={saving}
                         className="h-9 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold"
                       >
-                        {saving ? 'Сохраняем…' : 'Сохранить версию'}
+                        {saving ? t('saving') : t('saveVersion')}
                       </button>
                     </div>
                   </div>
@@ -1153,7 +1153,7 @@ function OutlineEditorInner({
                 <hr className="border-[var(--border-default)]" />
                 <div className="max-h-56 overflow-y-auto space-y-1">
                   {revisions.length === 0 ? (
-                    <div className="text-xs text-[var(--text-tertiary)] py-2">Версия № {note.latest_rev_num || 1}</div>
+                    <div className="text-xs text-[var(--text-tertiary)] py-2">{t('versionLabel')} № {note.latest_rev_num || 1}</div>
                   ) : (
                     revisions.slice(0, 10).map((rev) => (
                       <button
@@ -1167,7 +1167,7 @@ function OutlineEditorInner({
                       >
                         <span className="inline-flex items-center gap-2 min-w-0">
                           <GitCommitHorizontal size={14} className="text-[var(--text-tertiary)] shrink-0" />
-                          <span className="truncate">№ {rev.rev_num} · {rev.commit_message || 'Без комментария'}</span>
+                          <span className="truncate">№ {rev.rev_num} · {rev.commit_message || t('noComment')}</span>
                         </span>
                         <span className="text-[11px] text-[var(--text-tertiary)] shrink-0">
                           {new Date(rev.created_at).toLocaleDateString()}
@@ -1185,7 +1185,7 @@ function OutlineEditorInner({
                     }}
                     className="text-xs text-[var(--accent-text)] hover:underline"
                   >
-                    Открыть сравнение версий →
+                    {t('openVersionDiff')}
                   </button>
                 </div>
               </div>
@@ -1194,7 +1194,7 @@ function OutlineEditorInner({
             {activePopover === 'related' && (
               <div className="absolute top-3 right-5 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[15px] font-semibold">На странице</h3>
+                  <h3 className="text-[15px] font-semibold">{t('onThisPage')}</h3>
                   <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
                 </div>
                 {headings.length > 0 ? (
@@ -1210,13 +1210,13 @@ function OutlineEditorInner({
                     ))}
                   </div>
                 ) : (
-                  <div className="text-xs text-[var(--text-tertiary)]">Заголовков пока нет</div>
+                  <div className="text-xs text-[var(--text-tertiary)]">{t('noHeadingsYet')}</div>
                 )}
                 <hr className="border-[var(--border-default)]" />
-                <h4 className="text-[14px] font-semibold">Связанные заметки</h4>
+                <h4 className="text-[14px] font-semibold">{t('linkedNotes')}</h4>
                 <div className="space-y-1 max-h-44 overflow-y-auto">
                   {(!note.backlinks || note.backlinks.length === 0) && (!note.links || note.links.length === 0) ? (
-                    <div className="text-xs text-[var(--text-tertiary)]">Связей пока нет</div>
+                    <div className="text-xs text-[var(--text-tertiary)]">{t('noLinksYet')}</div>
                   ) : (
                     <>
                       {(note.backlinks || []).map((bl) => (
@@ -1248,14 +1248,14 @@ function OutlineEditorInner({
             {activePopover === 'share' && (
               <div className="absolute top-3 right-5 z-40 w-[min(410px,calc(100%-2rem))] rounded-[13px] border border-[var(--border-default)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] p-[18px] space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[15px] font-semibold">Поделиться</h3>
+                  <h3 className="text-[15px] font-semibold">{t('share')}</h3>
                   <button type="button" onClick={() => setActivePopover(null)} className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]">×</button>
                 </div>
                 <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
-                  В базу знаний команды попадёт версия № {note.latest_rev_num || 1}. Новые правки останутся в проекте.
+                  {t('sharePublishDesc')} (№ {note.latest_rev_num || 1})
                 </p>
                 <div className="px-3 py-2 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] text-[13px] text-[var(--text-primary)]">
-                  База знаний / {note.folder_name || collection || 'General'}
+                  {t('knowledgeBase')} / {note.folder_name || collection || t('generalFolder')}
                 </div>
                 {publishNotice && (
                   <div className="text-xs text-[var(--success)]">{publishNotice}</div>
@@ -1265,11 +1265,11 @@ function OutlineEditorInner({
                     type="button"
                     onClick={() => {
                       navigator.clipboard.writeText(window.location.href)
-                      setPublishNotice('Ссылка скопирована')
+                      setPublishNotice(t('linkCopied'))
                     }}
                     className="h-9 px-3 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                   >
-                    Копировать ссылку
+                    {t('copyLink')}
                   </button>
                   <div className="flex items-center gap-2">
                     <button
@@ -1277,7 +1277,7 @@ function OutlineEditorInner({
                       onClick={() => setActivePopover(null)}
                       className="h-9 px-3 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                     >
-                      Отмена
+                      {t('cancel')}
                     </button>
                     <button
                       type="button"
@@ -1290,16 +1290,16 @@ function OutlineEditorInner({
                             revision_id: note.latest_rev_id,
                             topic: note.folder_name || collection || 'General',
                           })
-                          setPublishNotice('Опубликовано в базе знаний')
+                          setPublishNotice(t('publishedToKb'))
                         } catch {
-                          setPublishNotice('Не удалось опубликовать')
+                          setPublishNotice(t('publishFailed'))
                         } finally {
                           setPublishing(false)
                         }
                       }}
                       className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold"
                     >
-                      {publishing ? 'Публикуем…' : 'Опубликовать'}
+                      {publishing ? t('publishing') : t('publish')}
                     </button>
                   </div>
                 </div>

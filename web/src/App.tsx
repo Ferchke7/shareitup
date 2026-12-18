@@ -559,7 +559,7 @@ export default function App() {
               </option>
             ))}
             <option value="__new__" className="bg-[var(--bg-surface)] text-[var(--accent-text)]">
-              + Новый проект…
+              {t('newProjectAction')}
             </option>
           </select>
         ) : (
@@ -590,11 +590,11 @@ export default function App() {
         className="w-full h-[34px] px-2.5 mb-3 rounded-[7px] border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] flex items-center gap-2 text-[13px] text-[var(--text-secondary)] transition-colors shrink-0"
       >
         <Search size={15} className="text-[var(--text-secondary)] shrink-0" />
-        <span className="flex-1 text-left">Поиск</span>
+        <span className="flex-1 text-left">{t('searchPlaceholder').replace('…', '')}</span>
         <span className="text-[12px] text-[var(--text-tertiary)]">⌘K</span>
       </button>
 
-      {/* Primary Project Navigation: Сегодня & План проекта */}
+      {/* Primary Project Navigation */}
       <div className="space-y-0.5 shrink-0">
         <button
           type="button"
@@ -612,7 +612,7 @@ export default function App() {
           }`}
         >
           <Calendar size={15} className="shrink-0" />
-          <span className="truncate">Сегодня</span>
+          <span className="truncate">{t('today')}</span>
         </button>
         <button
           type="button"
@@ -630,7 +630,7 @@ export default function App() {
           }`}
         >
           <Layers size={15} className="shrink-0" />
-          <span className="truncate">План проекта</span>
+          <span className="truncate">{t('projectPlan')}</span>
         </button>
       </div>
 
@@ -639,7 +639,7 @@ export default function App() {
       {/* Scrollable Project Materials Tree */}
       <div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5">
         <div className="flex items-center justify-between px-2 pb-1.5">
-          <span className="text-[12px] font-semibold text-[var(--text-secondary)]">Материалы проекта</span>
+          <span className="text-[12px] font-semibold text-[var(--text-secondary)]">{t('projectMaterials')}</span>
           <div className="flex items-center gap-0.5">
             {currentProjectId && (
               <button
@@ -650,7 +650,7 @@ export default function App() {
                   setNewFolderConflictId(null)
                   setNewFolderOpen(true)
                 }}
-                title="Новая папка"
+                title={t('newFolder')}
                 className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <Folder size={14} />
@@ -659,7 +659,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => go('library')}
-              title="Новая заметка"
+              title={t('newNote')}
               className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <Plus size={14} />
@@ -766,7 +766,7 @@ export default function App() {
           }`}
         >
           <BookOpen size={15} className="shrink-0" />
-          <span className="truncate">База знаний</span>
+          <span className="truncate">{t('knowledgeBase')}</span>
         </button>
         <button
           type="button"
@@ -777,7 +777,7 @@ export default function App() {
           className="w-full h-[33px] px-2 rounded-[6px] flex items-center gap-2.5 text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/70 hover:text-[var(--text-primary)] transition-colors"
         >
           <FileText size={15} className="shrink-0" />
-          <span className="truncate">Мои черновики</span>
+          <span className="truncate">{t('myDrafts')}</span>
         </button>
 
         {/* Mobile Drawer Extra Nav */}
@@ -822,18 +822,18 @@ export default function App() {
       <aside className="hidden lg:flex w-[49px] shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-default)] flex-col items-center pt-2.5 pb-4 gap-2">
         <button
           onClick={() => setSidebarCollapsed((v) => !v)}
-          title={sidebarCollapsed ? 'Показать проводник' : 'Свернуть проводник'}
+          title={sidebarCollapsed ? t('showSidebar') : t('collapseSidebar')}
           className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
         >
           <PanelLeft size={18} />
         </button>
         {(
           [
-            ['library', BookOpen, 'Материалы'],
-            ['graph', Share2, 'Граф'],
-            ['tracks', Layers, 'Проекты'],
-            ['profile', Gauge, 'Нагрузка'],
-            ['invites', Mail, 'Приглашения'],
+            ['library', BookOpen, t('library')],
+            ['graph', Share2, t('graph')],
+            ['tracks', Layers, t('tracks')],
+            ['profile', Gauge, t('planningProfile')],
+            ['invites', Mail, t('invitations')],
           ] as [Page, React.ComponentType<{ size?: number }>, string][]
         ).map(([id, Icon, lbl]) => {
           const active = page === id || (id === 'tracks' && page === 'track')
@@ -860,14 +860,14 @@ export default function App() {
 
         <button
           onClick={() => setDark(!dark)}
-          title={dark ? 'Светлая тема' : 'Тёмная тема'}
+          title={dark ? t('lightTheme') : t('darkTheme')}
           className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         >
           {dark ? <Sun size={18} /> : <Moon size={18} />}
         </button>
         <button
           onClick={() => go('settings')}
-          title="Настройки"
+          title={t('settings')}
           className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
             page === 'settings'
               ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
@@ -1402,7 +1402,7 @@ export default function App() {
       {/* Modal: New Project Folder (410px, matches newfolder.png) */}
       {newFolderOpen && (
         <Modal
-          title="Новая папка"
+          title={t('newFolder')}
           onClose={() => setNewFolderOpen(false)}
           size="md"
         >
@@ -1411,7 +1411,7 @@ export default function App() {
               e.preventDefault()
               const trimmed = newFolderName.trim()
               if (!trimmed) {
-                setNewFolderErr('Введите название папки')
+                setNewFolderErr(t('enterFolderName'))
                 return
               }
               setNewFolderErr('')
@@ -1422,7 +1422,7 @@ export default function App() {
                 setNewFolderName('')
                 setNewFolderOpen(false)
               } catch (err: any) {
-                const msg = err?.message || 'Не удалось создать папку'
+                const msg = err?.message || t('failedCreateFolder')
                 setNewFolderErr(msg)
                 const match = projectFolders.find((f) => f.normalized_name === trimmed.toLowerCase())
                 if (match) setNewFolderConflictId(match.id)
@@ -1437,7 +1437,7 @@ export default function App() {
               autoFocus
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}
-              placeholder="Название папки"
+              placeholder={t('folderNamePlaceholder')}
               className="w-full h-9 px-3 rounded-lg border border-[var(--border-default)] focus:border-[var(--accent)] bg-[var(--bg-canvas)] text-[13px] outline-none"
             />
             {newFolderErr && (
@@ -1452,7 +1452,7 @@ export default function App() {
                     }}
                     className="text-[var(--accent-text)] underline"
                   >
-                    Открыть
+                    {t('open')}
                   </button>
                 )}
               </div>
@@ -1463,13 +1463,13 @@ export default function App() {
                 onClick={() => setNewFolderOpen(false)}
                 className="h-8 px-3 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
               >
-                Отмена
+                {t('cancel')}
               </button>
               <button
                 type="submit"
                 className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium"
               >
-                Создать
+                {t('create')}
               </button>
             </div>
           </form>
@@ -1494,10 +1494,10 @@ export default function App() {
                   autoFocus
                   role="combobox"
                   aria-expanded="true"
-                  aria-label="Поиск"
+                  aria-label={t('searchPlaceholder')}
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder="Поиск по заметкам, задачам и проектам…"
+                  placeholder={t('searchAllPlaceholder')}
                   className="flex-1 bg-transparent text-[17px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
                 />
                 <button
@@ -1512,13 +1512,13 @@ export default function App() {
               {/* Scope & Type Tabs */}
               <div className="px-6 py-3 border-b border-[var(--border-default)] flex items-center gap-4 flex-wrap text-[13px]">
                 <span className="px-3 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium text-xs">
-                  Вся команда ▾
+                  {t('entireTeam')}
                 </span>
                 {(
                   [
-                    ['all', 'Всё'],
-                    ['notes', 'Заметки'],
-                    ['tracks', 'Проекты'],
+                    ['all', t('filterAll')],
+                    ['notes', t('filterNotes')],
+                    ['tracks', t('filterProjects')],
                   ] as const
                 ).map(([sc, lbl]) => (
                   <button
@@ -1538,7 +1538,7 @@ export default function App() {
 
               {/* Two-Column Body: Results + Live Preview */}
               <div className="grid md:grid-cols-[1.2fr_1fr] min-h-[300px] max-h-[420px]">
-                <div role="listbox" aria-label="Результаты поиска" className="overflow-y-auto p-4 space-y-2 border-r border-[var(--border-default)]">
+                <div role="listbox" aria-label={t('searchPlaceholder')} className="overflow-y-auto p-4 space-y-2 border-r border-[var(--border-default)]">
                   {searchError && (
                     <div className="px-3 py-2.5 rounded-xl bg-[var(--danger-soft)] text-[var(--danger)] text-xs flex items-center justify-between gap-2">
                       <span>{searchError}</span>
@@ -1547,20 +1547,20 @@ export default function App() {
                         onClick={() => setSearchQ((q) => q + '')}
                         className="px-2 py-1 rounded-md bg-[var(--bg-canvas)] text-[var(--text-primary)] font-medium"
                       >
-                        Повторить
+                        {t('retry')}
                       </button>
                     </div>
                   )}
                   {searchLoading && (
-                    <div className="px-2 py-1 text-xs text-[var(--text-tertiary)]">Поиск…</div>
+                    <div className="px-2 py-1 text-xs text-[var(--text-tertiary)]">{t('searching')}</div>
                   )}
                   {showNotes && (
                     <div>
                       <div className="px-2 pb-1.5 text-xs text-[var(--text-tertiary)]">
-                        {searchQ.trim() ? `${searchNotes.length} результатов` : 'Недавние'}
+                        {searchQ.trim() ? `${searchNotes.length} ${t('resultsCount')}` : t('recent')}
                       </div>
                       {searchNotes.length === 0 && !searchLoading ? (
-                        <div className="px-2 py-3 text-xs text-[var(--text-tertiary)]">Ничего не найдено</div>
+                        <div className="px-2 py-3 text-xs text-[var(--text-tertiary)]">{t('nothingFound')}</div>
                       ) : (
                         <div className="space-y-1">
                           {searchNotes.map((n, idx) => (
@@ -1582,7 +1582,7 @@ export default function App() {
                                 {n.title}
                               </div>
                               <div className="text-[12px] text-[var(--text-tertiary)] truncate mt-0.5">
-                                Заметка / {n.collection || 'Общее'}
+                                {t('noteLabel')} / {n.collection || t('generalFolder')}
                               </div>
                             </button>
                           ))}
@@ -1592,7 +1592,7 @@ export default function App() {
                   )}
                   {showTracks && filteredTracks.length > 0 && (
                     <div className="pt-2">
-                      <div className="px-2 pb-1.5 text-xs text-[var(--text-tertiary)]">Проекты</div>
+                      <div className="px-2 pb-1.5 text-xs text-[var(--text-tertiary)]">{t('filterProjects')}</div>
                       <div className="space-y-1">
                         {filteredTracks.map((tr) => (
                           <button
@@ -1605,7 +1605,7 @@ export default function App() {
                             className="w-full px-3 py-2 rounded-xl hover:bg-[var(--bg-sidebar)] text-left"
                           >
                             <div className="text-[14px] font-medium text-[var(--text-primary)] truncate">{tr.title}</div>
-                            <div className="text-[12px] text-[var(--text-tertiary)]">Проект · {tr.my_progress}%</div>
+                            <div className="text-[12px] text-[var(--text-tertiary)]">{t('projectLabel')} · {tr.my_progress}%</div>
                           </button>
                         ))}
                       </div>
@@ -1615,7 +1615,7 @@ export default function App() {
 
                 {/* Right Preview Pane (matches Figma screen 12) */}
                 <div className="hidden md:flex flex-col p-5 bg-[var(--bg-canvas)] overflow-y-auto">
-                  <div className="text-xs text-[var(--text-tertiary)] mb-3">Предпросмотр</div>
+                  <div className="text-xs text-[var(--text-tertiary)] mb-3">{t('preview')}</div>
                   {previewNote ? (
                     <div className="space-y-3 flex-1">
                       <div className="text-[15px] font-bold text-[var(--text-primary)]">{previewNote.title}</div>

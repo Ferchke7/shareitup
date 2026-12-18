@@ -680,7 +680,7 @@ export function SettingsPage({
                 {/* Language + Appearance */}
                 <div className="flex flex-wrap gap-6 pt-1">
                   <div>
-                    <div className="text-xs font-medium text-[var(--text-secondary)] mb-1.5">Interface Language</div>
+                    <div className="text-xs font-medium text-[var(--text-secondary)] mb-1.5">{t('interfaceLanguage')}</div>
                     <div className="inline-flex rounded-lg p-0.5 bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs">
                       {(['en', 'ru', 'ko'] as Locale[]).map((l) => (
                         <button
@@ -701,7 +701,7 @@ export function SettingsPage({
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs font-medium text-[var(--text-secondary)] mb-1.5">Appearance</div>
+                    <div className="text-xs font-medium text-[var(--text-secondary)] mb-1.5">{t('appearance')}</div>
                     <div className="inline-flex rounded-lg p-0.5 bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs">
                       <button
                         type="button"
@@ -710,7 +710,7 @@ export function SettingsPage({
                           !dark ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-secondary)]'
                         }`}
                       >
-                        Light
+                        {t('lightMode')}
                       </button>
                       <button
                         type="button"
@@ -719,7 +719,7 @@ export function SettingsPage({
                           dark ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-secondary)]'
                         }`}
                       >
-                        Dark
+                        {t('darkMode')}
                       </button>
                     </div>
                   </div>
