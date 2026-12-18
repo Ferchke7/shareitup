@@ -39,7 +39,7 @@ export function LibraryAndEditorPage({
   initialNoteId?: string
   userName?: string
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const isGuest = myRole === 'guest' || myRole === 'observer'
 
   const [categories, setCategories] = useState<NoteCategory[]>([])
@@ -183,9 +183,9 @@ export function LibraryAndEditorPage({
       {/* 51px Breadcrumb / Action Bar (matches Figma screen 10) */}
       <div className="h-[51px] px-5 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0 text-[13px] text-[var(--text-secondary)]">
         <div className="flex items-center gap-2">
-          <span>Команда</span>
+          <span>{t('teamLabel')}</span>
           <span className="text-[var(--text-tertiary)]">/</span>
-          <span className="text-[var(--text-primary)] font-medium">База знаний</span>
+          <span className="text-[var(--text-primary)] font-medium">{t('knowledgeBase')}</span>
           {isGuest && (
             <Badge tone="warning">
               <Lock size={11} className="mr-1" /> {t('guestReadOnly')}
@@ -197,7 +197,7 @@ export function LibraryAndEditorPage({
             href={`/api/v1/vault/export?team_id=${teamId}`}
             className="h-8 px-2.5 rounded-md text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5"
           >
-            <Download size={14} /> <span className="hidden sm:inline">Экспорт</span>
+            <Download size={14} /> <span className="hidden sm:inline">{t('exportLabel')}</span>
           </a>
           {!isGuest && (
             <button
@@ -207,7 +207,7 @@ export function LibraryAndEditorPage({
               }}
               className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <Plus size={14} /> Новая заметка
+              <Plus size={14} /> {t('newNote')}
             </button>
           )}
         </div>
@@ -218,10 +218,10 @@ export function LibraryAndEditorPage({
         <div className="max-w-[780px] mx-auto space-y-6">
           <div className="space-y-1.5">
             <h1 className="text-[32px] font-bold tracking-[-0.03em] text-[var(--text-primary)] leading-tight">
-              База знаний
+              {t('knowledgeBase')}
             </h1>
             <p className="text-[14px] text-[var(--text-secondary)]">
-              Опубликованные версии и заметки из проектов команды
+              {t('kbSubtitle')}
             </p>
           </div>
 
@@ -231,7 +231,7 @@ export function LibraryAndEditorPage({
               <input
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
-                placeholder="Поиск по названию и тексту"
+                placeholder={t('searchTitleBodyPlaceholder')}
                 className="flex-1 bg-transparent text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none"
               />
               {searchQ && (
@@ -245,7 +245,7 @@ export function LibraryAndEditorPage({
               onChange={(e) => setCollection(e.target.value)}
               className="h-10 px-3 rounded-lg border border-transparent hover:bg-[var(--bg-hover)] bg-transparent text-[13px] font-medium text-[var(--text-primary)] outline-none cursor-pointer"
             >
-              <option value="">Все темы</option>
+              <option value="">{t('allTopics')}</option>
               {categories.map((cat) => (
                 <option key={cat.id} value={cat.name} className="bg-[var(--bg-surface)]">
                   {cat.name}
@@ -254,20 +254,18 @@ export function LibraryAndEditorPage({
             </select>
           </div>
 
-          {/* Clean 3-Column Table (Материал | Тема | Обновлено) */}
+          {/* Clean 3-Column Table */}
           <div className="pt-2">
             <div className="grid grid-cols-[1fr_140px_110px] gap-4 pb-2.5 border-b border-[var(--border-default)] text-[12px] text-[var(--text-tertiary)]">
-              <span>Материал</span>
-              <span className="hidden sm:block">Тема</span>
-              <span className="text-right">Обновлено</span>
+              <span>{t('colMaterial')}</span>
+              <span className="hidden sm:block">{t('colTopic')}</span>
+              <span className="text-right">{t('colUpdated')}</span>
             </div>
 
             {notes.length === 0 ? (
               <div className="py-12 text-center text-[13px] text-[var(--text-tertiary)] space-y-3">
                 <p>
-                  {collection
-                    ? `В теме «${collection}» пока нет материалов.`
-                    : 'Материалов пока нет. Создайте первую заметку.'}
+                  {collection ? t('noMaterialsInTopic') : t('noMaterialsYet')}
                 </p>
                 {!isGuest && (
                   <button
@@ -277,7 +275,7 @@ export function LibraryAndEditorPage({
                     }}
                     className="h-9 px-4 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold inline-flex items-center gap-1.5"
                   >
-                    <Plus size={14} /> Новая заметка
+                    <Plus size={14} /> {t('newNote')}
                   </button>
                 )}
               </div>
@@ -295,14 +293,14 @@ export function LibraryAndEditorPage({
                         {n.title}
                       </div>
                       <div className="text-[12.5px] text-[var(--text-secondary)] mt-0.5 truncate">
-                        {n.folder_name || n.collection || 'Общее'} / Версия {n.latest_rev_num || 1}
+                        {n.folder_name || n.collection || t('generalFolder')} / {t('versionLabel')} {n.latest_rev_num || 1}
                       </div>
                     </div>
                     <div className="hidden sm:block text-[13px] text-[var(--text-secondary)] truncate">
                       {n.folder_name || n.collection || '—'}
                     </div>
                     <div className="text-[13px] text-[var(--text-secondary)] text-right whitespace-nowrap">
-                      {new Date(n.updated_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}
+                      {new Date(n.updated_at).toLocaleDateString(locale === 'ko' ? 'ko-KR' : locale === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short' })}
                     </div>
                   </button>
                 ))}

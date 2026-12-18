@@ -249,7 +249,7 @@ export function AuthPage({ onAuth }: { onAuth: (u: User) => void }) {
                   autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value.replace(/^@+/, ''))}
-                  placeholder={mode === 'signup' ? 'ferdavs' : 'ferdavs (или email)'}
+                  placeholder={mode === 'signup' ? 'ferdavs' : t('usernameOrEmailPlaceholder')}
                   className="w-full h-10 pl-7 pr-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm outline-none focus:border-[var(--accent)]"
                 />
               </div>
@@ -259,7 +259,7 @@ export function AuthPage({ onAuth }: { onAuth: (u: User) => void }) {
             </div>
             {mode === 'signup' && (
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">{t('fullName')} (необязательно)</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">{t('fullName')} {t('optionalLabel')}</label>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}

@@ -268,6 +268,19 @@ const dicts = {
     appearance: 'Appearance',
     lightMode: 'Light',
     darkMode: 'Dark',
+    // Knowledge Base & Auth
+    teamLabel: 'Team',
+    exportLabel: 'Export',
+    kbSubtitle: 'Published versions and notes from team projects',
+    searchTitleBodyPlaceholder: 'Search by title or content',
+    allTopics: 'All topics',
+    colMaterial: 'Material',
+    colTopic: 'Topic',
+    colUpdated: 'Updated',
+    noMaterialsYet: 'No materials yet. Create your first note.',
+    noMaterialsInTopic: 'No materials in this topic yet.',
+    optionalLabel: '(optional)',
+    usernameOrEmailPlaceholder: 'username (or email)',
   },
   ru: {
     appTagline: 'Учитесь вместе. Контролируйте честно.',
@@ -534,6 +547,19 @@ const dicts = {
     appearance: 'Оформление',
     lightMode: 'Светлая',
     darkMode: 'Тёмная',
+    // Knowledge Base & Auth
+    teamLabel: 'Команда',
+    exportLabel: 'Экспорт',
+    kbSubtitle: 'Опубликованные версии и заметки из проектов команды',
+    searchTitleBodyPlaceholder: 'Поиск по названию и тексту',
+    allTopics: 'Все темы',
+    colMaterial: 'Материал',
+    colTopic: 'Тема',
+    colUpdated: 'Обновлено',
+    noMaterialsYet: 'Материалов пока нет. Создайте первую заметку.',
+    noMaterialsInTopic: 'В этой теме пока нет материалов.',
+    optionalLabel: '(необязательно)',
+    usernameOrEmailPlaceholder: 'логин (или email)',
   },
   ko: {
     appTagline: '함께 배우고, 정직하게 기록하세요.',
@@ -800,6 +826,19 @@ const dicts = {
     appearance: '화면 테마',
     lightMode: '라이트',
     darkMode: '다크',
+    // Knowledge Base & Auth
+    teamLabel: '팀',
+    exportLabel: '내보내기',
+    kbSubtitle: '팀 프로젝트에서 게시된 문서와 자료 목록입니다',
+    searchTitleBodyPlaceholder: '제목 또는 내용 검색',
+    allTopics: '전체 주제',
+    colMaterial: '문서',
+    colTopic: '주제',
+    colUpdated: '수정일',
+    noMaterialsYet: '아직 등록된 문서가 없습니다. 첫 문서를 만들어 보세요.',
+    noMaterialsInTopic: '이 주제에 아직 문서가 없습니다.',
+    optionalLabel: '(선택)',
+    usernameOrEmailPlaceholder: '아이디 또는 이메일',
   },
 } as const
 
@@ -812,15 +851,25 @@ interface I18nCtx {
 }
 
 const Ctx = createContext<I18nCtx>({
-  locale: 'en',
+  locale: 'ko',
   setLocale: () => {},
-  t: (k) => dicts.en[k],
+  t: (k) => dicts.ko[k],
 })
 
-export function I18nProvider({ children, initial = 'en' }: { children: React.ReactNode; initial?: Locale }) {
+function detectBrowserLocale(fallback: Locale): Locale {
+  if (typeof navigator === 'undefined') return fallback
+  const lang = (navigator.language || '').toLowerCase()
+  if (lang.startsWith('ko')) return 'ko'
+  if (lang.startsWith('ru')) return 'ru'
+  if (lang.startsWith('en')) return 'en'
+  return fallback
+}
+
+export function I18nProvider({ children, initial = 'ko' }: { children: React.ReactNode; initial?: Locale }) {
   const [locale, setLocaleState] = useState<Locale>(() => {
     const saved = localStorage.getItem('shareitup_locale') as Locale | null
-    return saved && dicts[saved] ? saved : initial
+    if (saved && dicts[saved]) return saved
+    return detectBrowserLocale(initial)
   })
   const setLocale = (l: Locale) => {
     setLocaleState(l)
