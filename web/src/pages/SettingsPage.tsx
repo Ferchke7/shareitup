@@ -860,12 +860,24 @@ export function SettingsPage({
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 md:p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-sm">{t('weeklyHours')}</h3>
-                <Badge tone="accent">{totalWk.toFixed(1)} h / week</Badge>
+                <Badge tone="accent">
+                  {totalWk.toFixed(1)} {locale === 'ko' ? '시간 / 주' : locale === 'ru' ? 'ч / нед' : 'h / week'}
+                </Badge>
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-7 gap-2.5">
-                {days.map((d) => (
+                {days.map((d) => {
+                  const dayLabels: Record<string, Record<Locale, string>> = {
+                    mon: { en: 'MON', ru: 'ПН', ko: '월' },
+                    tue: { en: 'TUE', ru: 'ВТ', ko: '화' },
+                    wed: { en: 'WED', ru: 'СР', ko: '수' },
+                    thu: { en: 'THU', ru: 'ЧТ', ko: '목' },
+                    fri: { en: 'FRI', ru: 'ПТ', ko: '금' },
+                    sat: { en: 'SAT', ru: 'СБ', ko: '토' },
+                    sun: { en: 'SUN', ru: 'ВС', ko: '일' },
+                  }
+                  return (
                   <div key={d} className="flex flex-col items-center gap-2">
-                    <span className="text-xs uppercase font-medium text-[var(--text-secondary)]">{d}</span>
+                    <span className="text-xs uppercase font-medium text-[var(--text-secondary)]">{dayLabels[d]?.[locale] ?? d}</span>
                     <input
                       type="number"
                       step="0.5"
@@ -878,7 +890,8 @@ export function SettingsPage({
                       className="w-full h-9 text-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-sm"
                     />
                   </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
 

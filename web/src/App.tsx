@@ -1054,7 +1054,7 @@ export default function App() {
               className="h-6 px-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] hover:border-[var(--border-strong)] text-[11px] text-[var(--text-tertiary)] inline-flex items-center gap-1.5"
             >
               <Search size={11} />
-              <span className="hidden xl:inline">Quick Switcher</span>
+              <span className="hidden xl:inline">{t('searchPlaceholder').replace('…', '')}</span>
               <Kbd className="!py-0 !px-1 !text-[9.5px]">⌘K</Kbd>
             </button>
           </div>

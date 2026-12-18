@@ -3,7 +3,7 @@
 /* ShareItUp · Obsidian redesign tokens
    Dark = layered charcoal + amethyst (default) · Light = paper + amethyst */
 :root {
-  --font-ui: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ui: 'Geist', 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-serif: 'Newsreader', Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
