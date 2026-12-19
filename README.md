@@ -5,7 +5,8 @@
 No bloated enterprise SaaS, no third-party cloud lock-in, and no losing Bash commands in chat DMs — deploy on your own VPS in 1 minute with Docker Compose.
 
 > **Live Demo:** https://progress.duda.uz  
-> **UI Languages:** English (`en`) · Русский (`ru`) · 한국어 (`ko`) · Light & Dark themes
+> **Native Desktop & Mobile Apps (Android, iOS, macOS, Windows, Linux):** https://github.com/Ferchke7/ShareItUp-Native/releases  
+> **UI Languages:** 한국어 (`ko`) · English (`en`) · Русский (`ru`) · Minimalist Obsidian Dark & Paper Light themes
 
 ---
 
@@ -23,8 +24,9 @@ No bloated enterprise SaaS, no third-party cloud lock-in, and no losing Bash com
 - **Dual-Mode Tracks (`Study Together 0–100%` + `Jira-Style Assigned Tasks`)**
   - Mix shared learning items (everyone tracks honest `0–100%` with weighted checklist bundles) and assignable tasks (`Todo → In Progress → In Review → Done`) inside the same track.
   - **Full Creator Event History** (`track_events`) with category & participant filters covering every track, deadline, plan, item, progress, role, invite, and document event.
-- **Deterministic APS Scheduling & Pace Board**
-  - Pure Go **APS (Advanced Planning & Scheduling)** engine: DAG topological sort, CPM critical path, resource balance, RCPSP calendar packing, Today's Focus, and team bottleneck detection.
+- **Deterministic APS Scheduling, Book Blueprints & Concrete Daily Targets**
+  - Pure Go **APS (Advanced Planning & Scheduling)** engine: DAG topological sort, CPM critical path, resource balance, RCPSP calendar packing, concrete daily unit slicing (`0 → 28 / 42 pages · ~2.0h`), and team bottleneck detection.
+  - **3-Way Book & Syllabus Blueprint Importer**: 1-click curated blueprints (*DDIA*, *OSTEP*, *Go Concurrency*, *Algorithms 75*, *TOPIK II*, *Ship MVP*), raw Table-of-Contents / syllabus line parser, and automatic page/chapter splitter.
   - Flexibly edit track deadlines, per-item hours / priority / pinned start dates / custom due dates, weekly study hours (`Mon–Sun`), WIP limits, safety buffer, and days off right from **Schedule** and **Pace Board**.
 - **Real-Time Collaborative Knowledge Base (Outline-Style + Obsidian Export)**
   - Real-time multi-cursor editing via **Yjs CRDT** over persistent binary WebSockets + instant autosave + **Git-style revision history, LCS line-by-line diff (`+ / -`), and 1-click restore**.
