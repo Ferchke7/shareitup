@@ -197,24 +197,26 @@ export function Modal({
 
 export function LangSwitcher({ onChange }: { onChange?: (l: Locale) => void }) {
   const { locale, setLocale } = useI18n()
-  const opts: { code: Locale; label: string }[] = [
-    { code: 'en', label: 'EN' },
-    { code: 'ru', label: 'RU' },
-    { code: 'ko', label: 'KO' },
+  const opts: { code: Locale; label: string; title: string }[] = [
+    { code: 'ko', label: '한국어', title: '한국어 (Korean)' },
+    { code: 'en', label: 'EN', title: 'English' },
+    { code: 'ru', label: 'RU', title: 'Русский' },
   ]
   return (
-    <div className="inline-flex items-center rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-0.5">
+    <div className="inline-flex items-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-0.5 shadow-2xs">
       {opts.map((o) => (
         <button
           key={o.code}
+          type="button"
+          title={o.title}
           onClick={() => {
             setLocale(o.code)
             onChange?.(o.code)
           }}
-          className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${
+          className={`px-2 py-0.5 text-[11px] font-semibold rounded-[5px] transition-all ${
             locale === o.code
-              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              ? 'bg-[var(--accent)] text-white shadow-xs'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/60'
           }`}
         >
           {o.label}

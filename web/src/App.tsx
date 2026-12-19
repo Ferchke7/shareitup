@@ -163,7 +163,7 @@ export default function App() {
         })
         .catch((err) => {
           if (ctrl.signal.aborted || seq !== searchSeqRef.current) return
-          setSearchError(err instanceof Error ? err.message : 'Ошибка поиска')
+          setSearchError(err instanceof Error ? err.message : t('searchError'))
         })
         .finally(() => {
           if (seq === searchSeqRef.current) setSearchLoading(false)
@@ -199,7 +199,8 @@ export default function App() {
       .me()
       .then((u) => {
         setUser(u)
-        if (u.locale) setLocale(u.locale)
+        const savedLoc = localStorage.getItem('shareitup_locale')
+        if (!savedLoc && u.locale) setLocale(u.locale)
       })
       .catch(() => {})
       .finally(() => setBooted(true))
@@ -246,7 +247,7 @@ export default function App() {
     setTracks([])
     setVaultCategories([])
     setVaultNotes([])
-    setOpenTabs([{ key: 'home', page: 'home', title: 'Home' }])
+    setOpenTabs([{ key: 'home', page: 'home', title: t('home') }])
     setActivity([])
     setInvites([])
     setNotifications([])
@@ -1001,11 +1002,12 @@ export default function App() {
 
         {/* Obsidian Multi-Tab Workspace Bar (md+) */}
         <div className="hidden md:flex h-9 px-2 pt-1.5 gap-1 items-end bg-[var(--bg-app)] border-b border-[var(--border-default)] shrink-0 overflow-x-auto">
-          {openTabs.map((tb) => {
+              {openTabs.map((tb) => {
             const active =
               (tb.trackId && page === 'track' && activeTrackId === tb.trackId) ||
               (tb.noteId && page === 'library' && openNoteId === tb.noteId) ||
               (!tb.trackId && !tb.noteId && page === tb.page && !(page === 'library' && openNoteId))
+            const tabLabel = !tb.trackId && !tb.noteId ? pageTitle(tb.page) : tb.title
             return (
               <button
                 key={tb.key}
@@ -1027,7 +1029,7 @@ export default function App() {
                 ) : (
                   <Home size={12} className="text-[var(--text-tertiary)] shrink-0" />
                 )}
-                <span className="truncate">{tb.title}</span>
+                <span className="truncate">{tabLabel}</span>
                 {openTabs.length > 1 && (
                   <span
                     onClick={(e) => closeTab(tb.key, e)}
@@ -1041,7 +1043,7 @@ export default function App() {
           })}
           <button
             onClick={() => setSearchOpen(true)}
-            title="New tab / Quick Switcher (⌘K)"
+            title={t('newTabQuickSwitcher')}
             className="h-[28px] w-7 mb-0.5 rounded-md flex items-center justify-center text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0"
           >
             <Plus size={13} />
@@ -1068,19 +1070,27 @@ export default function App() {
                 <span className="text-sm font-medium">{t('home')}</span>
                 <button
                   onClick={() => setShowNewTrack(true)}
-                  className="h-8 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                  className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <Plus size={14} /> {t('newTrack')}
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 space-y-5">
-                <div>
-                  <h1 className="text-xl md:text-2xl font-semibold">
-                    {t('goodMorning')}, {user.name.split(' ')[0]}
-                  </h1>
-                  <p className="text-xs md:text-sm text-[var(--text-secondary)] mt-1">
-                    {tracks.length} {t('tracks').toLowerCase()} · {pendingInvites.length} {t('invitations').toLowerCase()}
-                  </p>
+              <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 space-y-6">
+                <div className="rounded-2xl border border-[var(--border-default)] bg-gradient-to-br from-[var(--accent-soft)] via-[var(--bg-surface)] to-[var(--bg-surface)] p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+                  <div>
+                    <h1 className="text-xl md:text-2xl font-bold tracking-tight">
+                      {t('goodMorning')}, {user.name.split(' ')[0]}
+                    </h1>
+                    <p className="text-xs md:text-sm text-[var(--text-secondary)] mt-1">
+                      {tracks.length} {t('tracks')} · {pendingInvites.length} {t('invitations')}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setShowNewTrack(true)}
+                    className="h-9 px-4 rounded-xl ui-btn-primary text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={14} /> {t('newTrack')}
+                  </button>
                 </div>
 
                 {pendingInvites.length > 0 && (
@@ -1110,7 +1120,7 @@ export default function App() {
                           <div
                             key={tr.id}
                             onClick={() => openTrack(tr.id)}
-                            className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 hover:border-[var(--accent)] cursor-pointer transition-colors space-y-3"
+                            className="ui-card-interactive p-4 cursor-pointer space-y-3"
                           >
                             <div className="flex items-center justify-between gap-3">
                               <div className="min-w-0">
@@ -1173,11 +1183,11 @@ export default function App() {
                   <div
                     key={tr.id}
                     onClick={() => openTrack(tr.id)}
-                    className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 md:p-5 hover:border-[var(--accent)] cursor-pointer space-y-3"
+                    className="ui-card-interactive p-4 md:p-5 cursor-pointer space-y-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <Badge tone={tr.kind === 'tasks' ? 'purple' : tr.kind === 'individual' ? 'success' : 'accent'}>{t(tr.kind)}</Badge>
-                      <span className="text-xs text-[var(--text-tertiary)]">{tr.due_date || 'No deadline'}</span>
+                      <span className="text-xs text-[var(--text-tertiary)]">{tr.due_date || t('noDeadline')}</span>
                     </div>
                     <div className="font-semibold">{tr.title}</div>
                     {tr.description && <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{tr.description}</p>}
@@ -1220,7 +1230,7 @@ export default function App() {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                           <div className="font-semibold text-base">{inv.track_title}</div>
-                          <div className="text-xs text-[var(--text-secondary)]">Invited by {inv.inviter_name}</div>
+                          <div className="text-xs text-[var(--text-secondary)]">{t('invitedBy')} {inv.inviter_name}</div>
                         </div>
                         <div className="flex gap-2">
                           <button
@@ -1323,14 +1333,14 @@ export default function App() {
                 autoFocus
                 value={trTitle}
                 onChange={(e) => setTrTitle(e.target.value)}
-                placeholder="Go Concurrency Deep Dive…"
+                placeholder={t('trackTitlePlaceholder')}
                 className="w-full ui-composer-title text-[var(--text-primary)]"
               />
               <textarea
                 rows={2}
                 value={trDesc}
                 onChange={(e) => setTrDesc(e.target.value)}
-                placeholder="Goal, chapters, or shared team milestones…"
+                placeholder={t('trackDescPlaceholder')}
                 className="w-full p-2.5 text-sm"
               />
 
@@ -1340,9 +1350,9 @@ export default function App() {
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      ['together', t('together'), 'Shared 0–100%'],
-                      ['individual', t('individual'), 'Personal pace'],
-                      ['tasks', t('tasks'), 'Assign & claim'],
+                      ['together', t('together'), t('trackSubShared')],
+                      ['individual', t('individual'), t('trackSubPersonal')],
+                      ['tasks', t('tasks'), t('trackSubTasks')],
                     ] as const
                   ).map(([val, lbl, sub]) => {
                     const active = trKind === val
@@ -1620,7 +1630,7 @@ export default function App() {
                     <div className="space-y-3 flex-1">
                       <div className="text-[15px] font-bold text-[var(--text-primary)]">{previewNote.title}</div>
                       <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed line-clamp-6">
-                        {previewNote.markdown || 'Пустая заметка'}
+                        {previewNote.markdown || t('emptyNote')}
                       </p>
                       <div className="text-xs text-[var(--text-tertiary)] pt-2">
                         {new Date(previewNote.updated_at).toLocaleString()}
@@ -1633,11 +1643,11 @@ export default function App() {
                         }}
                         className="text-[13px] font-medium text-[var(--accent-text)] hover:underline inline-flex items-center gap-1 pt-1"
                       >
-                        Открыть заметку ↗
+                        {t('openNoteAction')}
                       </button>
                     </div>
                   ) : (
-                    <div className="text-xs text-[var(--text-tertiary)]">Выберите результат для предпросмотра</div>
+                    <div className="text-xs text-[var(--text-tertiary)]">{t('selectResultPreview')}</div>
                   )}
                 </div>
               </div>
@@ -1645,10 +1655,10 @@ export default function App() {
               {/* Footer */}
               <div className="px-6 h-11 border-t border-[var(--border-default)] flex items-center justify-between text-xs text-[var(--text-tertiary)]">
                 <div className="flex items-center gap-4">
-                  <span>↑↓ Выбрать</span>
-                  <span>Enter Открыть</span>
+                  <span>{t('navSelectHint')}</span>
+                  <span>{t('navOpenHint')}</span>
                 </div>
-                <span className="text-[var(--accent-text)] font-medium">&gt; Команды</span>
+                <span className="text-[var(--accent-text)] font-medium">{t('commandsHint')}</span>
               </div>
             </div>
           </div>
@@ -1669,7 +1679,7 @@ export default function App() {
                 autoFocus
                 value={teamName}
                 onChange={(e) => setTeamName(e.target.value)}
-                placeholder="Algo Club, SecOps Vault…"
+                placeholder={t('teamNamePlaceholder')}
                 className="w-full ui-composer-title text-[var(--text-primary)]"
               />
             </div>

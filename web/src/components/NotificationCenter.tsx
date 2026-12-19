@@ -166,7 +166,7 @@ export function NotificationBell({
               <button
                 type="button"
                 onClick={onToggleMute}
-                title={muted ? 'Unmute' : 'Mute'}
+                title={muted ? t('unmuteNotifications') : t('muteNotifications')}
                 className="p-1.5 rounded-md text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -248,7 +248,7 @@ export function NotificationBell({
                       )}
                       {invState && (
                         <div className="text-[11px] font-medium text-[var(--success)] pt-0.5">
-                          {invState === 'accepted' ? '✓ Accepted' : 'Declined'}
+                          {invState === 'accepted' ? t('inviteAcceptedLabel') : t('inviteDeclinedLabel')}
                         </div>
                       )}
                     </div>

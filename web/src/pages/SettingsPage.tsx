@@ -159,7 +159,7 @@ export function SettingsPage({
   const handleAvatarFile = async (file: File) => {
     setAvatarErr('')
     if (!file.type.startsWith('image/')) {
-      setAvatarErr('Выберите изображение (PNG, JPG, WebP)')
+      setAvatarErr(t('selectImageErr'))
       return
     }
     setAvatarBusy(true)
@@ -458,7 +458,9 @@ export function SettingsPage({
               : `${t('teamAdminTab')}${adminSnap ? ` · ${adminSnap.team.name}` : ''}`}
           </span>
           {tab === 'admin' && adminSnap && (
-            <Badge tone={isOwner ? 'purple' : isAdmin ? 'accent' : 'neutral'}>{adminSnap.team.my_role}</Badge>
+            <Badge tone={isOwner ? 'purple' : isAdmin ? 'accent' : 'neutral'}>
+              {isOwner ? t('roleOwner') : isAdmin ? t('roleAdmin') : adminSnap.team.my_role === 'guest' ? t('roleGuest') : t('roleEditor')}
+            </Badge>
           )}
         </div>
 
@@ -490,7 +492,7 @@ export function SettingsPage({
                 }}
                 className="h-8 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
               >
-                <Link2 size={13} /> <span className="hidden sm:inline">{teamCopied ? 'Copied ✓' : t('copyInviteLink')}</span>
+                <Link2 size={13} /> <span className="hidden sm:inline">{teamCopied ? t('copied') : t('copyInviteLink')}</span>
               </button>
               <button
                 onClick={() => {
@@ -537,15 +539,15 @@ export function SettingsPage({
           <div className="max-w-5xl grid lg:grid-cols-[1fr_360px] gap-6 items-start">
             <div className="space-y-5">
               {/* Profile Identity Card */}
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-5">
+              <div className="ui-card p-5 space-y-5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="text-base font-semibold">{t('yourProfile')}</h2>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                      How teammates see you in tracks, live cursors, and Git commits.
+                      {t('profileVisibilityHint')}
                     </p>
                   </div>
-                  <Badge tone="success">Verified email</Badge>
+                  <Badge tone="success">{t('verifiedAccount')}</Badge>
                 </div>
 
                 {/* Avatar Photo Upload & Color Swatch Picker */}
@@ -596,7 +598,7 @@ export function SettingsPage({
                     </div>
                     {avatarErr && <div className="text-xs text-[var(--danger)]">{avatarErr}</div>}
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-[var(--text-tertiary)]">Cursor color:</span>
+                      <span className="text-[11px] text-[var(--text-tertiary)]">{t('cursorColor')}</span>
                       {AVATAR_SWATCHES.map((hex) => (
                         <button
                           key={hex}
@@ -636,7 +638,7 @@ export function SettingsPage({
                         setProfBio(e.target.value)
                         scheduleProfileSave({ bio: e.target.value })
                       }}
-                      placeholder="Go Systems & Distributed Algorithms"
+                      placeholder={t('bioPlaceholder')}
                       className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-sm outline-none focus:border-[var(--accent)]"
                     />
                   </div>
@@ -682,7 +684,7 @@ export function SettingsPage({
                   <div>
                     <div className="text-xs font-medium text-[var(--text-secondary)] mb-1.5">{t('interfaceLanguage')}</div>
                     <div className="inline-flex rounded-lg p-0.5 bg-[var(--bg-subtle)] border border-[var(--border-default)] text-xs">
-                      {(['en', 'ru', 'ko'] as Locale[]).map((l) => (
+                      {(['ko', 'en', 'ru'] as Locale[]).map((l) => (
                         <button
                           key={l}
                           type="button"
@@ -691,11 +693,11 @@ export function SettingsPage({
                             api.setLocale(l).catch(() => {})
                             scheduleProfileSave({ locale: l })
                           }}
-                          className={`px-3 py-1 rounded-md font-medium uppercase ${
+                          className={`px-3 py-1 rounded-md font-medium ${
                             locale === l ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-secondary)]'
                           }`}
                         >
-                          {l}
+                          {l === 'ko' ? '한국어' : l === 'ru' ? 'Русский' : 'English'}
                         </button>
                       ))}
                     </div>
@@ -729,13 +731,13 @@ export function SettingsPage({
               {/* Change Password Card */}
               <form
                 onSubmit={handlePasswordChange}
-                className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4"
+                className="ui-card p-5 space-y-4"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 font-semibold text-sm">
                     <Key size={15} className="text-[var(--accent)]" /> {t('changePassword')}
                   </div>
-                  <Badge tone="neutral">Argon2id hashed</Badge>
+                  <Badge tone="neutral">Argon2id</Badge>
                 </div>
                 <div className="grid sm:grid-cols-3 gap-3">
                   <div>
@@ -757,7 +759,7 @@ export function SettingsPage({
                       minLength={8}
                       value={newPw}
                       onChange={(e) => setNewPw(e.target.value)}
-                      placeholder="Min 8 chars"
+                      placeholder="••••••••"
                       className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-sm"
                     />
                   </div>
@@ -769,7 +771,7 @@ export function SettingsPage({
                       minLength={8}
                       value={confPw}
                       onChange={(e) => setConfPw(e.target.value)}
-                      placeholder="Repeat"
+                      placeholder={t('repeatPlaceholder')}
                       className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-sm"
                     />
                   </div>
@@ -779,12 +781,12 @@ export function SettingsPage({
                     {pwMsg ? (
                       <span className={pwMsg.ok ? 'text-[var(--success)] font-medium' : 'text-[var(--danger)]'}>{pwMsg.text}</span>
                     ) : (
-                      <span className="text-[var(--text-tertiary)]">Minimum 8 characters.</span>
+                      <span className="text-[var(--text-tertiary)]">{t('passwordMinHint')}</span>
                     )}
                   </div>
                   <button
                     disabled={pwLoading}
-                    className="h-9 px-4 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium"
+                    className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-medium"
                   >
                     {pwLoading ? '…' : t('updatePassword')}
                   </button>
@@ -794,17 +796,17 @@ export function SettingsPage({
 
             {/* Right Column: Notification Preferences + Account Data / Danger Zone */}
             <div className="space-y-5">
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="ui-card p-5 space-y-3">
                 <div className="flex items-center gap-2 font-semibold text-sm">
                   <Bell size={15} className="text-[var(--accent)]" /> {t('notifications')}
                 </div>
                 {(
                   [
-                    ['invites', 'Track invitations', 'Instant popup when invited to a track'],
-                    ['tasks', 'Task assignments (Jira)', 'When someone assigns a task to you'],
-                    ['progress', 'Teammate progress updates', 'Live feed when teammates update %'],
-                    ['docs', 'Document commits & edits', 'Named Git revisions on shared docs'],
-                    ['sound', 'Notification chime sound', 'Play subtle ping on real-time alerts'],
+                    ['invites', t('notifInvitesTitle'), t('notifInvitesSub')],
+                    ['tasks', t('notifTasksTitle'), t('notifTasksSub')],
+                    ['progress', t('notifProgressTitle'), t('notifProgressSub')],
+                    ['docs', t('notifDocsTitle'), t('notifDocsSub')],
+                    ['sound', t('notifSoundTitle'), t('notifSoundSub')],
                   ] as [keyof NotifPrefs, string, string][]
                 ).map(([key, title, sub]) => (
                   <div key={key} className="flex items-center justify-between gap-3 py-1.5">
@@ -825,10 +827,10 @@ export function SettingsPage({
                 ))}
               </div>
 
-              <div className="rounded-xl border border-[var(--danger)]/50 bg-[var(--bg-surface)] p-5 space-y-3">
-                <div className="text-sm font-semibold text-[var(--danger)]">Account Data &amp; {t('dangerZone')}</div>
+              <div className="rounded-2xl border border-[var(--danger)]/45 bg-[var(--bg-surface)] p-5 space-y-3">
+                <div className="text-sm font-semibold text-[var(--danger)]">{t('accountDataDanger')}</div>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Export all your Markdown notes as an Obsidian .zip vault, or permanently delete your account.
+                  {t('accountDataDesc')}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <a
@@ -846,7 +848,7 @@ export function SettingsPage({
                     }}
                     className="h-8 px-3 rounded-md bg-[var(--danger-soft)] text-[var(--danger)] hover:opacity-90 text-xs font-medium inline-flex items-center gap-1.5"
                   >
-                    <Trash2 size={13} /> Delete account
+                    <Trash2 size={13} /> {t('deleteAccountBtn')}
                   </button>
                 </div>
               </div>
@@ -938,7 +940,7 @@ export function SettingsPage({
         {tab === 'security' && (
           <div className="max-w-5xl space-y-5">
             {/* Google Authenticator Setup & Status Card */}
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-5">
+            <div className="ui-card p-5 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
@@ -947,7 +949,7 @@ export function SettingsPage({
                   <div>
                     <div className="text-base font-semibold">{t('googleAuthTitle')}</div>
                     <div className="text-xs text-[var(--text-secondary)]">
-                      Protect your ShareItUp account with real RFC 6238 6-digit codes from Google Authenticator, Authy, or 1Password.
+                      {t('verify6DigitDesc')}
                     </div>
                   </div>
                 </div>
@@ -955,7 +957,7 @@ export function SettingsPage({
                 {user.totp_enabled ? (
                   <div className="flex items-center gap-2">
                     <Badge tone="success">
-                      <CheckCircle2 size={12} className="mr-1" /> Protected via Google Authenticator
+                      <CheckCircle2 size={12} className="mr-1" /> {t('totpProtectedBadge')}
                     </Badge>
                     <button
                       onClick={() => {
@@ -966,19 +968,19 @@ export function SettingsPage({
                       }}
                       className="h-8 px-3 rounded-md bg-[var(--danger-soft)] text-[var(--danger)] text-xs font-medium"
                     >
-                      Disable 2FA
+                      {t('disable2FABtn')}
                     </button>
                   </div>
                 ) : !totpSetup ? (
                   <button
                     disabled={totpBusy}
                     onClick={begin2FASetup}
-                    className="h-9 px-4 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                    className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
                   >
                     <Shield size={14} /> {totpBusy ? '…' : t('googleAuthSetupBtn')}
                   </button>
                 ) : (
-                  <Badge tone="warning">Setup in progress</Badge>
+                  <Badge tone="warning">{t('setupInProgress')}</Badge>
                 )}
               </div>
 
@@ -992,8 +994,8 @@ export function SettingsPage({
                   {/* Step 1: Real Scannable QR Code */}
                   <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-4 flex flex-col items-center gap-3 text-center">
                     <div className="flex items-center gap-2">
-                      <Badge tone="accent">Step 1</Badge>
-                      <span className="text-xs font-semibold">Scan QR Code</span>
+                      <Badge tone="accent">{t('stepLabel')} 1</Badge>
+                      <span className="text-xs font-semibold">{t('scanQrTitle')}</span>
                     </div>
                     {qrDataUrl && (
                       <img
@@ -1013,11 +1015,11 @@ export function SettingsPage({
                         }}
                         className="text-[11px] font-semibold text-[var(--accent)] hover:underline shrink-0"
                       >
-                        {copiedKey ? 'Copied ✓' : 'Copy'}
+                        {copiedKey ? t('copied') : t('copySnippet')}
                       </button>
                     </div>
                     <p className="text-[11px] text-[var(--text-tertiary)]">
-                      Open Google Authenticator → <b>+</b> → Scan QR code
+                      {t('scanQrHint')}
                     </p>
                   </div>
 
@@ -1028,24 +1030,24 @@ export function SettingsPage({
                   >
                     <div className="space-y-3">
                       <div className="flex items-center gap-2">
-                        <Badge tone="accent">Step 2</Badge>
-                        <span className="text-xs font-semibold">Verify 6-Digit Code</span>
+                        <Badge tone="accent">{t('stepLabel')} 2</Badge>
+                        <span className="text-xs font-semibold">{t('verify6DigitTitle')}</span>
                       </div>
                       <p className="text-xs text-[var(--text-secondary)]">
-                        Enter the 6-digit code shown in Google Authenticator for <b>{totpSetup.account}</b> to complete binding.
+                        {t('verify6DigitDesc')} (<b>{totpSetup.account}</b>)
                       </p>
                       <div className="py-2 flex justify-start">
                         <OTPInput6 value={totpCode} onChange={setTotpCode} disabled={totpBusy} />
                       </div>
                       <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-tertiary)]">
-                        <Clock size={12} /> Codes refresh every 30s · Works with Google Auth, Authy &amp; 1Password
+                        <Clock size={12} /> {t('totpRefreshHint')}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 pt-2">
                       <button
                         disabled={totpBusy || totpCode.length < 6}
-                        className="h-9 px-4 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium disabled:opacity-50"
+                        className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-medium disabled:opacity-50"
                       >
                         {totpBusy ? '…' : t('verifyEnable2FA')}
                       </button>
@@ -1070,15 +1072,15 @@ export function SettingsPage({
                 <div className="rounded-xl border border-[var(--success)] bg-[var(--success-soft)]/50 p-5 space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-2">
-                      <Badge tone="success">Step 3</Badge>
+                      <Badge tone="success">{t('stepLabel')} 3</Badge>
                       <span className="text-sm font-semibold">{t('recoveryCodesTitle')}</span>
                     </div>
                     <Badge tone="warning">
-                      <AlertTriangle size={11} className="mr-1" /> Save these now — shown once
+                      <AlertTriangle size={11} className="mr-1" /> {t('saveRecoveryOnce')}
                     </Badge>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Google Authenticator is now active! Store these 8 one-time recovery codes safely in case you lose access to your phone.
+                    {t('recoveryCodesDesc')}
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] font-mono text-xs">
                     {recoveryCodes.map((c) => (
@@ -1093,14 +1095,14 @@ export function SettingsPage({
                       onClick={() => navigator.clipboard.writeText(recoveryCodes.join('\n'))}
                       className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5"
                     >
-                      <Copy size={13} /> Copy all
+                      <Copy size={13} /> {t('copyAll')}
                     </button>
                     <button
                       type="button"
                       onClick={downloadRecoveryTxt}
                       className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5"
                     >
-                      <Download size={13} /> Download .txt
+                      <Download size={13} /> {t('downloadTxt')}
                     </button>
                   </div>
                 </div>
@@ -1108,7 +1110,7 @@ export function SettingsPage({
             </div>
 
             {/* Active Sessions Card */}
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="ui-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h3 className="text-sm font-semibold">
                   {t('activeSessions')} ({sessions.length})
@@ -1131,7 +1133,7 @@ export function SettingsPage({
                     <Monitor size={16} className="text-[var(--text-secondary)] shrink-0" />
                     <div className="min-w-0">
                       <div className="font-medium flex items-center gap-2 flex-wrap">
-                        <span className="truncate max-w-md">{s.user_agent || 'Browser session'}</span>
+                        <span className="truncate max-w-md">{s.user_agent || t('browserSession')}</span>
                         {s.is_current && <Badge tone="success">{t('currentSession')}</Badge>}
                       </div>
                       <div className="text-[var(--text-tertiary)]">
@@ -1161,15 +1163,15 @@ export function SettingsPage({
           <div className="max-w-6xl space-y-5">
             {/* KPI Summary Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">Team Members</div>
-                <div className="text-2xl font-bold text-[var(--accent)] mt-0.5">{adminSnap.stats.member_count}</div>
+              <div className="ui-card p-4">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">{t('teamMembers')}</div>
+                <div className="text-2xl font-bold text-[var(--accent-text)] mt-0.5">{adminSnap.stats.member_count}</div>
                 <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                  {adminSnap.stats.admin_count} Admins · {adminSnap.stats.member_count - adminSnap.stats.admin_count} Members
+                  {adminSnap.stats.admin_count} {t('roleAdmin')} · {adminSnap.stats.member_count - adminSnap.stats.admin_count} {t('roleEditor')}
                 </div>
               </div>
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">2FA Coverage</div>
+              <div className="ui-card p-4">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">{t('twoFactorCoverage')}</div>
                 <div className="text-2xl font-bold text-[var(--success)] mt-0.5">
                   {adminSnap.stats.member_count > 0
                     ? Math.round((adminSnap.stats.totp_count / adminSnap.stats.member_count) * 100)
@@ -1177,28 +1179,28 @@ export function SettingsPage({
                   %
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                  {adminSnap.stats.totp_count} of {adminSnap.stats.member_count} use Google Auth
+                  {adminSnap.stats.totp_count} / {adminSnap.stats.member_count}
                 </div>
               </div>
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">Active Tracks</div>
+              <div className="ui-card p-4">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">{t('activeProjectsCount')}</div>
                 <div className="text-2xl font-bold text-[var(--purple)] mt-0.5">{adminSnap.stats.track_count}</div>
-                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">APS scheduled &amp; tracked</div>
+                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">APS</div>
               </div>
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">Team Documents</div>
+              <div className="ui-card p-4">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)]">{t('teamDocsCount')}</div>
                 <div className="text-2xl font-bold text-[var(--text-primary)] mt-0.5">{adminSnap.stats.doc_count}</div>
-                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">Real-time Yjs &amp; Git diffs</div>
+                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">Yjs + Diff</div>
               </div>
             </div>
 
             {/* 2-Column Admin Workspace */}
             <div className="grid xl:grid-cols-[1fr_360px] gap-5 items-start">
               {/* Left: Members & Roles Table */}
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 md:p-5 space-y-3.5">
+              <div className="ui-card p-4 md:p-5 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2 font-semibold text-sm">
-                    <Users size={16} className="text-[var(--accent)]" /> Members &amp; Roles
+                    <Users size={16} className="text-[var(--accent)]" /> {t('membersAndRoles')}
                     <Badge tone="neutral">{adminSnap.members.length}</Badge>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1207,25 +1209,25 @@ export function SettingsPage({
                       <input
                         value={memberSearch}
                         onChange={(e) => setMemberSearch(e.target.value)}
-                        placeholder="Filter members…"
+                        placeholder={t('filterMembersPlaceholder')}
                         className="bg-transparent text-xs outline-none w-36"
                       />
                     </div>
                     <button
                       onClick={() => setRoleFilter('all')}
                       className={`h-7 px-2.5 rounded-md text-xs font-medium ${
-                        roleFilter === 'all' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                        roleFilter === 'all' ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      All ({adminSnap.members.length})
+                      {t('filterAll')} ({adminSnap.members.length})
                     </button>
                     <button
                       onClick={() => setRoleFilter('admins')}
                       className={`h-7 px-2.5 rounded-md text-xs font-medium ${
-                        roleFilter === 'admins' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                        roleFilter === 'admins' ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      Admins ({adminSnap.stats.admin_count})
+                      {t('roleAdmin')} ({adminSnap.stats.admin_count})
                     </button>
                   </div>
                 </div>
@@ -1240,7 +1242,7 @@ export function SettingsPage({
                           <Avatar name={m.name} src={m.avatar_url} color={m.avatar_color} size={32} />
                           <div className="min-w-0">
                             <div className="text-sm font-medium truncate">
-                              {m.name} {isSelf && <span className="text-xs text-[var(--text-tertiary)]">(you)</span>}
+                              {m.name} {isSelf && <span className="text-xs text-[var(--text-tertiary)]">{t('youBadge')}</span>}
                             </div>
                             <div className="text-xs text-[var(--text-tertiary)] truncate">@{m.username || m.email}</div>
                           </div>
@@ -1264,7 +1266,7 @@ export function SettingsPage({
                           )}
 
                           <Badge tone={m.totp_enabled ? 'success' : 'warning'}>
-                            2FA {m.totp_enabled ? 'On' : 'Off'}
+                            2FA {m.totp_enabled ? 'ON' : 'OFF'}
                           </Badge>
 
                           {isAdmin && !isRowOwner && !isSelf && (
@@ -1272,7 +1274,7 @@ export function SettingsPage({
                               onClick={() => handleRemoveMember(m.user_id)}
                               className="text-xs font-medium text-[var(--danger)] hover:underline"
                             >
-                              Remove
+                              {t('removeAction')}
                             </button>
                           )}
                         </div>
@@ -1284,8 +1286,8 @@ export function SettingsPage({
 
               {/* Right Column: Workspace Policies + Invite Link + Audit Log + Danger Zone */}
               <div className="space-y-4">
-                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3.5">
-                  <div className="text-sm font-semibold">Workspace &amp; Access Policies</div>
+                <div className="ui-card p-4 space-y-3.5">
+                  <div className="text-sm font-semibold">{t('workspacePolicies')}</div>
 
                   <form onSubmit={handleRenameTeam} className="flex gap-2">
                     <input
@@ -1295,8 +1297,8 @@ export function SettingsPage({
                       className="flex-1 h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-medium disabled:opacity-60"
                     />
                     {isAdmin && (
-                      <button className="h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--accent)]">
-                        Rename
+                      <button className="h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-sidebar)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--accent-text)]">
+                        {t('renameBtn')}
                       </button>
                     )}
                   </form>
@@ -1304,7 +1306,7 @@ export function SettingsPage({
                   {/* Shareable Invite Link */}
                   {inviteLink && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-[var(--text-tertiary)]">Shareable Team Invite Link</div>
+                      <div className="text-[11px] font-medium text-[var(--text-tertiary)]">{t('shareableInviteLink')}</div>
                       <div className="flex items-center gap-1.5 p-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-sidebar)]">
                         <code className="flex-1 text-[11px] font-mono truncate text-[var(--text-secondary)]">{inviteLink}</code>
                         <button
@@ -1314,8 +1316,8 @@ export function SettingsPage({
                             setTeamCopied(true)
                             setTimeout(() => setTeamCopied(false), 1800)
                           }}
-                          className="p-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--accent)]"
-                          title="Copy link"
+                          className="p-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--accent-text)]"
+                          title={t('copyLink')}
                         >
                           {teamCopied ? <Check size={13} /> : <Copy size={13} />}
                         </button>
@@ -1324,7 +1326,7 @@ export function SettingsPage({
                             type="button"
                             onClick={handleResetInviteLink}
                             className="p-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
-                            title="Rotate invite link"
+                            title={t('rotateInviteLink')}
                           >
                             <RefreshCw size={13} />
                           </button>
@@ -1336,7 +1338,7 @@ export function SettingsPage({
                   {/* Policy toggles */}
                   <div className="space-y-2.5 pt-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span>Allow invite link joins</span>
+                      <span>{t('policyAllowLink')}</span>
                       <ToggleSwitch
                         disabled={!isAdmin}
                         checked={!!adminSnap.team.allow_link_join}
@@ -1344,7 +1346,7 @@ export function SettingsPage({
                       />
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span>Require 2FA for Admins</span>
+                      <span>{t('policyRequire2FA')}</span>
                       <ToggleSwitch
                         disabled={!isAdmin}
                         checked={!!adminSnap.team.require_admin_2fa}
@@ -1352,7 +1354,7 @@ export function SettingsPage({
                       />
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span>Members can create tracks</span>
+                      <span>{t('policyMembersCreate')}</span>
                       <ToggleSwitch
                         disabled={!isAdmin}
                         checked={!!adminSnap.team.members_can_create_tracks}
@@ -1363,12 +1365,12 @@ export function SettingsPage({
                 </div>
 
                 {/* Admin Audit Log */}
-                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+                <div className="ui-card p-4 space-y-2.5">
                   <div className="flex items-center gap-1.5 text-sm font-semibold">
                     <History size={14} className="text-[var(--accent)]" /> {t('recentAdminActivity')}
                   </div>
                   {adminSnap.audit_logs.length === 0 ? (
-                    <p className="text-xs text-[var(--text-tertiary)]">No admin actions logged yet.</p>
+                    <p className="text-xs text-[var(--text-tertiary)]">{t('noAdminLogs')}</p>
                   ) : (
                     <div className="space-y-2 max-h-48 overflow-y-auto">
                       {adminSnap.audit_logs.map((l) => (
@@ -1387,7 +1389,7 @@ export function SettingsPage({
 
                 {/* Owner Danger Zone */}
                 {isOwner && (
-                  <div className="rounded-xl border border-[var(--danger)]/50 bg-[var(--bg-surface)] p-4 space-y-2.5">
+                  <div className="rounded-2xl border border-[var(--danger)]/45 bg-[var(--bg-surface)] p-4 space-y-2.5">
                     <div className="text-xs font-semibold text-[var(--danger)]">{t('dangerZone')}</div>
                     <div className="flex flex-wrap gap-2">
                       {adminSnap.members.filter((m) => m.user_id !== user.id).length > 0 && (
@@ -1399,7 +1401,7 @@ export function SettingsPage({
                           }}
                           className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-xs font-medium hover:bg-[var(--bg-hover)]"
                         >
-                          Transfer ownership
+                          {t('transferOwnershipBtn')}
                         </button>
                       )}
                       <button
@@ -1409,7 +1411,7 @@ export function SettingsPage({
                         }}
                         className="h-8 px-3 rounded-md bg-[var(--danger-soft)] text-[var(--danger)] text-xs font-medium inline-flex items-center gap-1.5"
                       >
-                        <Trash2 size={13} /> Delete team
+                        <Trash2 size={13} /> {t('deleteTeamBtn')}
                       </button>
                     </div>
                   </div>
@@ -1434,28 +1436,28 @@ export function SettingsPage({
                   type="text"
                   value={newMemEmail}
                   onChange={(e) => setNewMemEmail(e.target.value.replace(/^@+/, ''))}
-                  placeholder="teammate (или email)"
+                  placeholder={t('usernameOrEmailPlaceholder')}
                   className="w-full h-9 pl-7 pr-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Role</label>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('roleLabel')}</label>
               <select
                 value={newMemRole}
                 onChange={(e) => setNewMemRole(e.target.value as 'editor' | 'admin' | 'guest')}
                 className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
               >
-                <option value="editor">{t('roleEditor')} — edit docs, items &amp; plans</option>
-                <option value="admin">{t('roleAdmin')} — full team &amp; role control</option>
-                <option value="guest">{t('roleGuest')} — view &amp; copy knowledge only</option>
+                <option value="editor">{t('roleEditor')} — {t('roleEditorDesc')}</option>
+                <option value="admin">{t('roleAdmin')} — {t('roleAdminDesc')}</option>
+                <option value="guest">{t('roleGuest')} — {t('roleGuestDesc')}</option>
               </select>
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowInviteMem(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
                 {t('cancel')}
               </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('addMember')}</button>
+              <button className="h-9 px-4 rounded-lg ui-btn-primary text-white text-sm font-medium">{t('addMember')}</button>
             </div>
           </form>
         </Modal>
@@ -1463,7 +1465,7 @@ export function SettingsPage({
 
       {/* Modal: Disable 2FA Verification */}
       {showDisable2FA && (
-        <Modal title="Disable Google Authenticator 2FA" onClose={() => setShowDisable2FA(false)}>
+        <Modal title={t('disable2FABtn')} onClose={() => setShowDisable2FA(false)}>
           <form onSubmit={handleDisable2FA} className="space-y-4">
             {disErr && <div className="p-2.5 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-xs">{disErr}</div>}
             <div>
@@ -1477,12 +1479,12 @@ export function SettingsPage({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">6-Digit Code or Recovery Code</label>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('codeOrRecoveryLabel')}</label>
               <input
                 required
                 value={disCode}
                 onChange={(e) => setDisCode(e.target.value)}
-                placeholder="123456 or XXXX-XXXX"
+                placeholder="123456 / XXXX-XXXX"
                 className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm font-mono"
               />
             </div>
@@ -1490,7 +1492,7 @@ export function SettingsPage({
               <button type="button" onClick={() => setShowDisable2FA(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
                 {t('cancel')}
               </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--danger)] text-white text-sm font-medium">Disable 2FA</button>
+              <button className="h-9 px-4 rounded-md bg-[var(--danger)] text-white text-sm font-medium">{t('disable2FABtn')}</button>
             </div>
           </form>
         </Modal>
@@ -1498,7 +1500,7 @@ export function SettingsPage({
 
       {/* Modal: Transfer Ownership */}
       {showTransfer && adminSnap && (
-        <Modal title="Transfer Team Ownership" subtitle="You will become an Admin after transfer." onClose={() => setShowTransfer(false)}>
+        <Modal title={t('transferOwnershipBtn')} subtitle={t('transferOwnershipSub')} onClose={() => setShowTransfer(false)}>
           <form onSubmit={handleTransferOwnership} className="space-y-4">
             <select
               value={transferTo}
@@ -1509,7 +1511,7 @@ export function SettingsPage({
                 .filter((m) => m.user_id !== user.id)
                 .map((m) => (
                   <option key={m.user_id} value={m.user_id}>
-                    {m.name} ({m.email})
+                    {m.name} (@{m.username || m.email})
                   </option>
                 ))}
             </select>
@@ -1517,7 +1519,7 @@ export function SettingsPage({
               <button type="button" onClick={() => setShowTransfer(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
                 {t('cancel')}
               </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">Transfer</button>
+              <button className="h-9 px-4 rounded-lg ui-btn-primary text-white text-sm font-medium">{t('transferBtn')}</button>
             </div>
           </form>
         </Modal>
@@ -1525,7 +1527,7 @@ export function SettingsPage({
 
       {/* Modal: Delete Team */}
       {showDeleteTeam && adminSnap && (
-        <Modal title="Delete Team" subtitle={`Type "${adminSnap.team.name}" to permanently delete this team.`} onClose={() => setShowDeleteTeam(false)}>
+        <Modal title={t('deleteTeamBtn')} subtitle={adminSnap.team.name} onClose={() => setShowDeleteTeam(false)}>
           <form onSubmit={handleDeleteTeam} className="space-y-4">
             <input
               required
@@ -1542,7 +1544,7 @@ export function SettingsPage({
                 disabled={delTeamConfirm !== adminSnap.team.name}
                 className="h-9 px-4 rounded-md bg-[var(--danger)] text-white text-sm font-medium disabled:opacity-50"
               >
-                Delete permanently
+                {t('deletePermanentlyBtn')}
               </button>
             </div>
           </form>
@@ -1551,11 +1553,11 @@ export function SettingsPage({
 
       {/* Modal: Delete Account */}
       {showDelAcc && (
-        <Modal title="Delete Your Account" subtitle="This permanently deletes your account and sessions." onClose={() => setShowDelAcc(false)}>
+        <Modal title={t('deleteAccountConfirmTitle')} subtitle={t('deleteAccountConfirmSub')} onClose={() => setShowDelAcc(false)}>
           <form onSubmit={handleDeleteAccount} className="space-y-4">
             {delAccErr && <div className="p-2.5 rounded-lg bg-[var(--danger-soft)] text-[var(--danger)] text-xs">{delAccErr}</div>}
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Confirm your password</label>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('confirmYourPassword')}</label>
               <input
                 required
                 type="password"
@@ -1568,7 +1570,7 @@ export function SettingsPage({
               <button type="button" onClick={() => setShowDelAcc(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
                 {t('cancel')}
               </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--danger)] text-white text-sm font-medium">Delete account</button>
+              <button className="h-9 px-4 rounded-md bg-[var(--danger)] text-white text-sm font-medium">{t('deleteAccountBtn')}</button>
             </div>
           </form>
         </Modal>

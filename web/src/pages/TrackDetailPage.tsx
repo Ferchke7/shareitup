@@ -26,18 +26,11 @@ import {
   Activity,
 } from 'lucide-react'
 import { api, BundleStep, CalendarSettings, Note, ScheduleResult, TrackEvent, TrackItem, TrackSnapshot } from '../lib/api'
-import { useI18n } from '../i18n'
+import { Locale, useI18n } from '../i18n'
 import { Avatar, Badge, Kbd, Modal, ProgressBar, ProgressRing } from '../components/UI'
 import { OutlineEditor } from '../components/OutlineEditor'
 
 type Tab = 'today' | 'items' | 'docs' | 'schedule' | 'pace' | 'participants' | 'history'
-
-const TASK_STATUSES = [
-  { value: 'todo', label: 'Todo', tone: 'neutral' as const },
-  { value: 'in_progress', label: 'In Progress', tone: 'accent' as const },
-  { value: 'in_review', label: 'In Review', tone: 'purple' as const },
-  { value: 'done', label: 'Done', tone: 'success' as const },
-]
 
 function addDaysISO(base: string, days: number): string {
   const d = base ? new Date(base + 'T00:00:00Z') : new Date()
@@ -46,15 +39,16 @@ function addDaysISO(base: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-const WEEK_DAYS: { key: string; label: string }[] = [
-  { key: 'mon', label: 'Пн' },
-  { key: 'tue', label: 'Вт' },
-  { key: 'wed', label: 'Ср' },
-  { key: 'thu', label: 'Чт' },
-  { key: 'fri', label: 'Пт' },
-  { key: 'sat', label: 'Сб' },
-  { key: 'sun', label: 'Вс' },
-]
+const WEEK_DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+const WEEK_DAY_LABELS: Record<string, Record<Locale, string>> = {
+  mon: { ko: '월', en: 'Mon', ru: 'Пн' },
+  tue: { ko: '화', en: 'Tue', ru: 'Вт' },
+  wed: { ko: '수', en: 'Wed', ru: 'Ср' },
+  thu: { ko: '목', en: 'Thu', ru: 'Чт' },
+  fri: { ko: '금', en: 'Fri', ru: 'Пт' },
+  sat: { ko: '토', en: 'Sat', ru: 'Сб' },
+  sun: { ko: '일', en: 'Sun', ru: 'Вс' },
+}
 
 export function TrackDetailPage({
   trackId,
@@ -216,7 +210,14 @@ export function TrackDetailPage({
     }
   }, [openSubjectId])
 
-  if (!snap) return <div className="p-8 text-sm text-[var(--text-tertiary)]">Loading…</div>
+  if (!snap) return <div className="p-8 text-sm text-[var(--text-tertiary)]">{t('loading')}</div>
+
+  const TASK_STATUSES = [
+    { value: 'todo', label: t('todoStatus'), tone: 'neutral' as const },
+    { value: 'in_progress', label: t('inProgressStatus'), tone: 'accent' as const },
+    { value: 'in_review', label: t('inReviewStatus'), tone: 'purple' as const },
+    { value: 'done', label: t('doneStatus'), tone: 'success' as const },
+  ]
 
   const myRole = snap.my_role || (snap.track.owner_id === currentUserId ? 'owner' : 'editor')
   const isAdmin = myRole === 'owner' || myRole === 'admin'
@@ -231,7 +232,8 @@ export function TrackDetailPage({
   }
 
   const schedByItem = Object.fromEntries((sched?.items || []).map((x) => [x.item_id, x]))
-  const unitLabel = snap.track.planning_unit || 'hours'
+  const rawUnit = snap.track.planning_unit || 'hours'
+  const unitLabel = rawUnit === 'pages' ? t('unitPages') : rawUnit === 'lectures' ? t('unitLectures') : rawUnit === 'problems' ? t('unitProblems') : t('unitHours')
   const openSubject = openSubjectId ? snap.items.find((i) => i.id === openSubjectId) || null : null
 
   const openEditTrackModal = () => {
@@ -286,7 +288,7 @@ export function TrackDetailPage({
   }
 
   const handleDeleteItem = async (itemId: string) => {
-    if (!window.confirm('Удалить эту тему / задачу из трека?')) return
+    if (!window.confirm(t('confirmDeleteItem'))) return
     await api.deleteItem(trackId, itemId)
     setEditPlanItem(null)
     if (openSubjectId === itemId) setOpenSubjectId(null)
@@ -341,8 +343,8 @@ export function TrackDetailPage({
       }
       setPendingQuickFix({
         ...qf,
-        scope: 'Общий срок проекта (для всех участников)',
-        summary: `Перенести срок проекта на ${qf.value}. Рабочие часы в календаре останутся прежними.`,
+        scope: t('qfProjectScope'),
+        summary: `${t('qfExtendSummary')} ${qf.value}`,
       })
       return
     }
@@ -366,15 +368,15 @@ export function TrackDetailPage({
         if (existingIdx >= 0) {
           nextDaysOff[existingIdx] = { ...nextDaysOff[existingIdx], available_hours: nextHrs }
         } else {
-          nextDaysOff.push({ date: iso, available_hours: nextHrs, reason: 'Доп. часы (APS)' })
+          nextDaysOff.push({ date: iso, available_hours: nextHrs, reason: 'APS' })
         }
-        addedDates.push(`${iso} (+${add} ч)`)
+        addedDates.push(`${iso} (+${add}h)`)
         left -= add
       }
       setPendingQuickFix({
         ...qf,
-        scope: 'Только ваш личный календарь (исключения по датам)',
-        summary: `Добавить часы точечно: ${addedDates.join(', ')}. Следующая неделя не изменится.`,
+        scope: t('qfPersonalScope'),
+        summary: `${t('qfAddHoursSummary')} ${addedDates.join(', ')}`,
         daysOff: nextDaysOff,
       })
       return
@@ -407,7 +409,7 @@ export function TrackDetailPage({
   }
 
   const handleRemoveParticipant = async (userId: string, name: string) => {
-    if (!window.confirm(`Удалить ${name} из трека?`)) return
+    if (!window.confirm(`${t('confirmRemoveMember')} (${name})`)) return
     await api.removeParticipant(trackId, userId)
     await load()
   }
@@ -773,11 +775,11 @@ export function TrackDetailPage({
                 {subDocs.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-sidebar)] p-8 text-center space-y-3">
                     <p className="text-sm text-[var(--text-secondary)]">
-                      No documents yet in “{openSubject.title}”. Create a Markdown doc to study, write solutions, and track Git diffs with your team.
+                      {t('noSubjectDocsYet')}
                     </p>
                     <button
                       onClick={() => setShowNewDoc({ itemId: openSubject.id, itemTitle: openSubject.title })}
-                      className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                      className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
                     >
                       <Plus size={14} /> {t('newDocHere')}
                     </button>
@@ -817,10 +819,10 @@ export function TrackDetailPage({
 
             {/* Right: Individual 0-100% progress & Team progress on this Subject */}
             <div className="space-y-4">
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <div className="ui-card p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold">My progress</span>
+                    <span className="text-sm font-semibold">{t('myProgress')}</span>
                     {quickSaveState === 'saving' && (
                       <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-tertiary)]">
                         <Loader2 size={11} className="animate-spin text-[var(--accent)]" /> {t('saving')}
@@ -881,14 +883,14 @@ export function TrackDetailPage({
                     }}
                     className="w-full h-9 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-xs font-medium"
                   >
-                    {t('updateProgress')} (+ note / hours)
+                    {t('updateProgress')}
                   </button>
                 )}
               </div>
 
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <div className="ui-card p-4 space-y-3">
                 <h3 className="text-xs font-semibold uppercase text-[var(--text-tertiary)]">
-                  Team progress on this subject
+                  {t('teamSubjectProgress')}
                 </h3>
                 {snap.participants.map((p) => {
                   const v = openSubject.team_percents[p.user_id] ?? 0
@@ -914,19 +916,19 @@ export function TrackDetailPage({
             <form onSubmit={createProjectDoc} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('title')}</label>
-                <input required value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="Notes & key takeaways" className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
+                <input required value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder={t('untitled')} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Visibility</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('accessLabel')}</label>
                 <select value={docVis} onChange={(e) => setDocVis(e.target.value as 'track' | 'team' | 'private')} className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm">
-                  <option value="track">Shared with Track</option>
-                  <option value="team">Shared with Whole Team</option>
-                  <option value="private">Private (only me)</option>
+                  <option value="track">{t('visTrack')}</option>
+                  <option value="team">{t('visTeam')}</option>
+                  <option value="private">{t('visPrivate')}</option>
                 </select>
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setShowNewDoc(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">{t('cancel')}</button>
-                <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('create')}</button>
+                <button className="h-9 px-4 rounded-lg ui-btn-primary text-white text-sm font-medium">{t('create')}</button>
               </div>
             </form>
           </Modal>
@@ -976,7 +978,7 @@ export function TrackDetailPage({
               <Shield size={11} className="mr-1" /> {roleLabel(myRole)}
             </Badge>
           </span>
-          <span className="hidden sm:inline-flex"><Badge tone="neutral">Unit: {unitLabel}</Badge></span>
+          <span className="hidden sm:inline-flex"><Badge tone="neutral">{t('unitBadge')}: {unitLabel}</Badge></span>
           {canEdit && (
             <>
               <button
@@ -1252,7 +1254,7 @@ export function TrackDetailPage({
             <div className="flex items-center gap-2 flex-wrap">
               {(
                 [
-                  ['all', `All (${snap.items.length})`],
+                  ['all', `${t('allFilter')} (${snap.items.length})`],
                   ['shared_progress', `${t('modeShared')} (${snap.items.filter((i) => i.item_mode !== 'assigned_task').length})`],
                   ['assigned_task', `${t('modeTask')} (${snap.items.filter((i) => i.item_mode === 'assigned_task').length})`],
                 ] as const
@@ -1274,9 +1276,9 @@ export function TrackDetailPage({
             {filteredItems.length === 0 ? (
               <div className="p-8 rounded-xl border border-dashed border-[var(--border-strong)] text-center space-y-3">
                 <p className="text-sm text-[var(--text-secondary)]">
-                  No subjects or tasks yet. Add your first subject (everyone tracks 0–100%) or Jira-style assigned task.
+                  {t('noItemsYet')}
                 </p>
-                <button onClick={() => setShowAdd(true)} className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-xs font-medium">
+                <button onClick={() => setShowAdd(true)} className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-medium">
                   + {t('addItem')}
                 </button>
               </div>
@@ -1290,7 +1292,7 @@ export function TrackDetailPage({
                     <div
                       key={it.id}
                       onClick={() => setOpenSubjectId(it.id)}
-                      className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--accent)] p-4 transition-colors cursor-pointer"
+                      className="ui-card-interactive p-4 cursor-pointer"
                     >
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1305,11 +1307,11 @@ export function TrackDetailPage({
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-sm font-semibold">{it.title}</span>
                               <Badge tone={isTask ? 'purple' : 'accent'}>
-                                {isTask ? 'Task' : 'Shared 0–100%'}
+                                {isTask ? t('taskBadge') : t('sharedBadge')}
                               </Badge>
                               {si && it.my_percent < 100 && (
                                 <Badge tone={si.is_critical ? 'danger' : 'neutral'}>
-                                  {si.is_critical ? 'Critical' : `${t('mustStartBy')} ${si.must_start_by}`}
+                                  {si.is_critical ? t('criticalPath') : `${t('mustStartBy')} ${si.must_start_by}`}
                                 </Badge>
                               )}
                             </div>
@@ -1399,9 +1401,9 @@ export function TrackDetailPage({
               <div className="flex items-center gap-2 flex-wrap">
                 {(
                   [
-                    ['all', `All docs (${trackDocs.length})`],
-                    ['items', `Linked to subjects (${trackDocs.filter((d) => !!d.item_id).length})`],
-                    ['track', `Track-wide (${trackDocs.filter((d) => !d.item_id).length})`],
+                    ['all', `${t('allCategories')} (${trackDocs.length})`],
+                    ['items', `${t('linkedToTasksFilter')} (${trackDocs.filter((d) => !!d.item_id).length})`],
+                    ['track', `${t('projectWideFilter')} (${trackDocs.filter((d) => !d.item_id).length})`],
                   ] as const
                 ).map(([k, lbl]) => (
                   <button
@@ -1422,21 +1424,21 @@ export function TrackDetailPage({
                   href={`/api/v1/vault/export?team_id=${teamId}&track_id=${trackId}`}
                   className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
                 >
-                  <Download size={14} /> Export Track (.zip)
+                  <Download size={14} /> {t('exportProjectZip')}
                 </a>
                 <button
                   onClick={() => setShowNewDoc({})}
-                  className="h-8 px-3 rounded-md bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                  className="h-8 px-3 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <Plus size={14} /> {t('newDocHere')}
                 </button>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] divide-y divide-[var(--border-default)]">
+            <div className="ui-card divide-y divide-[var(--border-default)]">
               {filteredDocs.length === 0 ? (
                 <div className="p-8 text-center text-sm text-[var(--text-tertiary)]">
-                  No documents in this track yet. Click “{t('newDocHere')}” or open any subject to start gathering notes.
+                  {t('noTrackDocsYet')}
                 </div>
               ) : (
                 filteredDocs.map((d) => (
@@ -1452,12 +1454,12 @@ export function TrackDetailPage({
                         <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)] mt-0.5 flex-wrap">
                           <Avatar name={d.author_name} size={16} />
                           <span>{d.author_name}</span>
-                          {d.last_commit_msg && <span className="truncate max-w-[260px]">· rev #{d.latest_rev_num}: “{d.last_commit_msg}”</span>}
+                          {d.last_commit_msg && <span className="truncate max-w-[260px]">· #{d.latest_rev_num}: “{d.last_commit_msg}”</span>}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                      <Badge tone={d.item_title ? 'accent' : 'neutral'}>{d.item_title || 'Track-wide'}</Badge>
+                      <Badge tone={d.item_title ? 'accent' : 'neutral'}>{d.item_title || t('projectWideFilter')}</Badge>
                       <span className="hidden sm:inline-flex items-center gap-1 text-xs font-mono">
                         <span className="text-[var(--success)]">+{d.last_added}</span>
                         <span className="text-[var(--danger)]">-{d.last_removed}</span>
@@ -1481,21 +1483,21 @@ export function TrackDetailPage({
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge tone={sched.is_overloaded ? 'warning' : 'success'}>
-                    {sched.is_overloaded ? `⚠ Tight · ${sched.load_percent}% Load` : `● On Track · ${sched.load_percent}% Load`}
+                    {sched.is_overloaded ? `⚠ ${t('scheduleTight')} · ${sched.load_percent}%` : `● ${t('scheduleHealthy')} · ${sched.load_percent}%`}
                   </Badge>
-                  <Badge tone="accent">Finishes {sched.projected_finish}</Badge>
+                  <Badge tone="accent">{t('finishesOn')}: {sched.projected_finish}</Badge>
                   <span className="text-xs text-[var(--text-tertiary)]">
-                    Target <b className="text-[var(--text-primary)] font-mono">{snap.track.due_date || sched.due_date}</b>
+                    {t('targetLabel')}: <b className="text-[var(--text-primary)] font-mono">{snap.track.due_date || sched.due_date}</b>
                   </span>
                 </div>
                 <div className="text-[11.5px] text-[var(--text-secondary)] font-mono">
-                  {sched.weekly_hours}h/wk · WIP {sched.wip_limit} · Pace {sched.pace_factor}× · Buffer {sched.safety_buffer_pct}%
+                  {sched.weekly_hours}h {t('perWeek')} · WIP {sched.wip_limit} · {sched.pace_factor}× · {t('buffer')} {sched.safety_buffer_pct}%
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   onClick={openMyPlanModal}
-                  className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                  className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <SlidersHorizontal size={13} /> {t('adjustMyPlan')}
                 </button>
@@ -1516,10 +1518,10 @@ export function TrackDetailPage({
                   <Clock size={18} className="text-[var(--warning)] shrink-0" />
                   <div>
                     <div className="text-sm font-semibold text-[var(--text-primary)]">
-                      {t('scheduleTight')}: {sched.load_percent}% ({sched.deficit_hours}h short by {sched.due_date})
+                      {t('scheduleTight')}: {sched.load_percent}% ({sched.deficit_hours}h {t('shortByDeadline')} · {sched.due_date})
                     </div>
                     <div className="text-xs text-[var(--text-secondary)]">
-                      Based on {sched.weekly_hours}h/week availability and {sched.pace_factor}× pace. Pick a 1-click fix:
+                      {sched.weekly_hours}h {t('perWeek')} · {sched.pace_factor}× — {t('pickQuickFix')}
                     </div>
                   </div>
                 </div>
@@ -1541,13 +1543,13 @@ export function TrackDetailPage({
             <div className="grid xl:grid-cols-[1fr_340px] gap-5 items-start">
               <div className="space-y-5 min-w-0">
                 {/* Visual CPM Dependency Timeline */}
-                <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
+                <div className="ui-card overflow-hidden">
                   <div className="px-4 py-3 bg-[var(--bg-sidebar)] border-b border-[var(--border-default)] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <span className="ui-section-label">
-                        CPM Timeline · {sched.today} → {sched.projected_finish}
+                        {t('cpmTimelineTitle')} · {sched.today} → {sched.projected_finish}
                       </span>
-                      <Badge tone="accent">TODAY</Badge>
+                      <Badge tone="accent">{t('today')}</Badge>
                     </div>
                     <button onClick={load} className="text-xs text-[var(--accent-text)] inline-flex items-center gap-1 hover:underline">
                       <RefreshCw size={12} /> {t('recalculate')}
@@ -1569,7 +1571,7 @@ export function TrackDetailPage({
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="text-xs font-semibold truncate text-[var(--text-primary)]">{si.title}</span>
-                            {si.custom_start && <Badge tone="purple">pinned</Badge>}
+                            {si.custom_start && <Badge tone="purple">{t('pinnedBadge')}</Badge>}
                           </div>
                           <div className="flex items-center gap-2 text-[11px] text-[var(--text-tertiary)] flex-wrap">
                             <span className="font-mono">
@@ -1590,7 +1592,7 @@ export function TrackDetailPage({
                         <div
                           onClick={() => canEdit && fullItem && openItemPlanModal(fullItem)}
                           className={`relative h-8 rounded-lg bg-[var(--bg-app)] border border-[var(--border-default)]/70 overflow-hidden ${canEdit ? 'cursor-pointer' : ''}`}
-                          title={canEdit ? 'Click to adjust hours, dates, or priority' : undefined}
+                          title={canEdit ? t('editItemPlan') : undefined}
                         >
                           <div
                             className="absolute top-1 bottom-1 rounded-md overflow-hidden flex items-center border"
@@ -1617,7 +1619,7 @@ export function TrackDetailPage({
                               style={{ color: `var(--${tone})` }}
                             >
                               {si.my_percent === 100
-                                ? '100% Done'
+                                ? t('done100')
                                 : si.is_critical
                                   ? `⚡ ${t('criticalPath')} · ${si.my_percent}%`
                                   : `${si.my_percent}% · +${si.buffer_days}d`}
@@ -1630,7 +1632,7 @@ export function TrackDetailPage({
                             onClick={() => openItemPlanModal(fullItem)}
                             className="h-7 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--accent)] hover:text-[var(--accent-text)] text-[11px] font-medium inline-flex items-center gap-1 self-end md:self-auto"
                           >
-                            <Pencil size={11} /> Edit
+                            <Pencil size={11} /> {t('edit')}
                           </button>
                         )}
                       </div>
@@ -1638,12 +1640,12 @@ export function TrackDetailPage({
                   })}
                 </div>
 
-                {/* Team Pace Radar (Novocherkassk Spectrum) */}
+                {/* Team Pace Radar */}
                 {sched.pace_board.length > 0 && (
-                  <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+                  <div className="ui-card p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="ui-section-label">Team Pace Radar · Novocherkassk Spectrum</span>
-                      <span className="text-[11px] text-[var(--text-tertiary)]">{sched.pace_board.length} active learners</span>
+                      <span className="ui-section-label">{t('teamPaceTitle')}</span>
+                      <span className="text-[11px] text-[var(--text-tertiary)]">{sched.pace_board.length} {t('activeLearners')}</span>
                     </div>
                     <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       {sched.pace_board.map((c) => {
@@ -1666,7 +1668,7 @@ export function TrackDetailPage({
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold truncate text-[var(--text-primary)]">
                                 {c.user_name}
-                                {isMe ? ' (You)' : ''}
+                                {isMe ? ` ${t('youBadge')}` : ''}
                               </span>
                               <Badge tone={tone}>{c.days_delta > 0 ? `+${c.days_delta}d` : `${c.days_delta}d`}</Badge>
                             </div>
@@ -1682,11 +1684,11 @@ export function TrackDetailPage({
 
               {/* Right Cockpit: Today's Focus + Live 25m Timer */}
               <div className="space-y-4">
-                <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+                <div className="ui-card p-4 space-y-3.5">
                   <div className="flex items-center justify-between">
                     <span className="ui-section-label">{t('todaysFocus')}</span>
-                    <button onClick={openMyPlanModal} title="Adjust today's hours">
-                      <Badge tone="accent">{sched.today_available}h today</Badge>
+                    <button onClick={openMyPlanModal} title={t('adjustMyPlan')}>
+                      <Badge tone="accent">{sched.today_available} {t('hoursToday')}</Badge>
                     </button>
                   </div>
                   {(() => {
@@ -1696,7 +1698,7 @@ export function TrackDetailPage({
                   })()}
 
                   {sched.todays_focus.length === 0 ? (
-                    <p className="text-xs text-[var(--text-tertiary)] py-2">All items completed! Enjoy your streak.</p>
+                    <p className="text-xs text-[var(--text-tertiary)] py-2">{t('allCompletedToday')}</p>
                   ) : (
                     sched.todays_focus.map((f) => {
                       const fullItem = snap.items.find((x) => x.id === f.item_id)
@@ -1712,7 +1714,7 @@ export function TrackDetailPage({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            {f.is_critical ? <Badge tone="danger">⚡ Critical Path</Badge> : <Badge tone="accent">WIP Focus</Badge>}
+                            {f.is_critical ? <Badge tone="danger">⚡ {t('criticalPath')}</Badge> : <Badge tone="accent">WIP</Badge>}
                             <span className="font-mono text-[11px] text-[var(--text-tertiary)]">~{f.hours_today}h</span>
                           </div>
                           <div className="text-xs font-semibold text-[var(--text-primary)] leading-snug">{f.title}</div>
@@ -1733,10 +1735,10 @@ export function TrackDetailPage({
                               className={`h-7 px-2.5 rounded-lg text-[11px] font-medium font-mono transition-colors ${
                                 isFocusing
                                   ? 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success)]'
-                                  : 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white'
+                                  : 'ui-btn-primary text-white'
                               }`}
                             >
-                              {isFocusing ? `⏸ ${mm}:${ss}` : '▶ Focus 25m'}
+                              {isFocusing ? `⏸ ${mm}:${ss}` : t('focus25m')}
                             </button>
                             {canEdit && fullItem && (
                               <button
@@ -1744,7 +1746,7 @@ export function TrackDetailPage({
                                 onClick={() => openProgress(fullItem)}
                                 className="h-7 px-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[11px] font-medium"
                               >
-                                Log %
+                                {t('logPercent')}
                               </button>
                             )}
                             {linkedDoc && (
@@ -1753,7 +1755,7 @@ export function TrackDetailPage({
                                 onClick={() => openNoteById(linkedDoc.id)}
                                 className="h-7 px-2.5 rounded-lg bg-[var(--wikilink-soft)] text-[var(--wikilink)] text-[11px] font-medium"
                               >
-                                Note
+                                {t('noteLabel')}
                               </button>
                             )}
                           </div>
@@ -1826,7 +1828,7 @@ export function TrackDetailPage({
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <Badge tone={tone}>{c.days_delta > 0 ? `+${c.days_delta}d` : `${c.days_delta}d`}</Badge>
-                            {c.at_risk && <Badge tone="danger">At risk</Badge>}
+                            {c.at_risk && <Badge tone="danger">{t('atRiskBadge')}</Badge>}
                           </div>
                           <div className="text-[11px] text-[var(--text-secondary)] truncate">{c.current_item}</div>
                           <ProgressBar percent={c.overall_percent} color={`var(--${tone})`} />
@@ -1842,9 +1844,9 @@ export function TrackDetailPage({
                               )}
                               <button
                                 onClick={openMyPlanModal}
-                                className="flex-1 h-7 rounded-md bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90 text-[11px] font-medium"
+                                className="flex-1 h-7 rounded-md bg-[var(--accent-soft)] text-[var(--accent-text)] hover:opacity-90 text-[11px] font-medium"
                               >
-                                Мой план
+                                {t('myPlanBtn')}
                               </button>
                             </div>
                           )}
@@ -1863,33 +1865,33 @@ export function TrackDetailPage({
           <div className="space-y-4">
             <div className="p-3.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-default)] flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-4 flex-wrap text-[var(--text-secondary)]">
-                <span><b className="text-[var(--purple)]">{t('roleAdmin')}</b> — роли, сроки, полный журнал</span>
-                <span><b className="text-[var(--accent)]">{t('roleEditor')}</b> — темы, прогресс, документы, планы</span>
-                <span><b className="text-[var(--warning)]">{t('roleGuest')}</b> — только просмотр и копирование базы знаний</span>
+                <span><b className="text-[var(--purple)]">{t('roleAdmin')}</b> — {t('roleAdminDesc')}</span>
+                <span><b className="text-[var(--accent-text)]">{t('roleEditor')}</b> — {t('roleEditorDesc')}</span>
+                <span><b className="text-[var(--warning)]">{t('roleGuest')}</b> — {t('roleGuestDesc')}</span>
               </div>
               {canEdit && (
                 <button
                   onClick={() => setShowInvite(true)}
-                  className="h-8 px-3 rounded-md bg-[var(--accent)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                  className="h-8 px-3 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <UserPlus size={13} /> {t('invite')}
                 </button>
               )}
             </div>
 
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-x-auto">
+            <div className="ui-card overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-[var(--bg-sidebar)] border-b border-[var(--border-default)]">
                   <tr>
                     <th className="text-left px-4 py-3 font-medium text-[var(--text-tertiary)] uppercase">{t('participants')}</th>
-                    <th className="text-left px-3 py-3 font-medium text-[var(--text-tertiary)] uppercase">Роль</th>
+                    <th className="text-left px-3 py-3 font-medium text-[var(--text-tertiary)] uppercase">{t('roleLabel')}</th>
                     {snap.items.map((it) => (
                       <th key={it.id} className="px-3 py-3 font-medium text-[var(--text-tertiary)] text-center max-w-[120px] truncate">
                         {it.title}
                       </th>
                     ))}
-                    <th className="px-4 py-3 font-medium text-[var(--text-tertiary)] text-center uppercase">Overall</th>
-                    {isAdmin && <th className="px-3 py-3 font-medium text-[var(--text-tertiary)] text-right uppercase">Действия</th>}
+                    <th className="px-4 py-3 font-medium text-[var(--text-tertiary)] text-center uppercase">{t('overallCol')}</th>
+                    {isAdmin && <th className="px-3 py-3 font-medium text-[var(--text-tertiary)] text-right uppercase">{t('actionsCol')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1903,7 +1905,7 @@ export function TrackDetailPage({
                             <Avatar name={p.user_name} src={p.avatar_url} size={28} />
                             <div>
                               <div className="font-medium text-sm">
-                                {p.user_name} {isSelf && <span className="text-xs text-[var(--text-tertiary)]">(вы)</span>}
+                                {p.user_name} {isSelf && <span className="text-xs text-[var(--text-tertiary)]">{t('youBadge')}</span>}
                               </div>
                               <div className="text-[11px] text-[var(--text-tertiary)]">@{p.username || p.user_email}</div>
                             </div>
@@ -1951,7 +1953,7 @@ export function TrackDetailPage({
                                 onClick={() => handleRemoveParticipant(p.user_id, p.user_name)}
                                 className="text-xs font-medium text-[var(--danger)] hover:underline"
                               >
-                                Удалить
+                                {t('removeAction')}
                               </button>
                             )}
                           </td>
@@ -1972,12 +1974,10 @@ export function TrackDetailPage({
               <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
                 <Activity size={14} className="text-[var(--accent)] shrink-0" />
                 <span>
-                  {isAdmin
-                    ? 'Полный журнал всех событий трека для создателя и админов: создание, изменение сроков и планов, задачи, прогресс, участники, роли и документы.'
-                    : t('historyNotice')}
+                  {isAdmin ? t('adminFullLogDesc') : t('historyNotice')}
                 </span>
               </div>
-              {isAdmin && <Badge tone="purple">Full Creator Log · {trackEvents.length}</Badge>}
+              {isAdmin && <Badge tone="purple">{trackEvents.length}</Badge>}
             </div>
 
             {/* Category + Participant Filters */}
@@ -1998,7 +1998,7 @@ export function TrackDetailPage({
                     onClick={() => setEventCatFilter(k)}
                     className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors ${
                       eventCatFilter === k
-                        ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent-text)]'
                         : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-secondary)]'
                     }`}
                   >
@@ -2011,7 +2011,7 @@ export function TrackDetailPage({
                 onChange={(e) => setEventActorFilter(e.target.value)}
                 className="h-8 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
               >
-                <option value="all">Все участники</option>
+                <option value="all">{t('allParticipants')}</option>
                 {snap.participants.map((p) => (
                   <option key={p.user_id} value={p.user_id}>
                     {p.user_name}
@@ -2020,7 +2020,7 @@ export function TrackDetailPage({
               </select>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] divide-y divide-[var(--border-default)]">
+            <div className="ui-card divide-y divide-[var(--border-default)]">
               {filteredEvents.length === 0 ? (
                 <div className="p-8 text-center text-sm text-[var(--text-tertiary)]">{t('noChangesYet')}</div>
               ) : (
@@ -2034,22 +2034,22 @@ export function TrackDetailPage({
                     track: 'neutral',
                   }
                   const actionLabels: Record<string, string> = {
-                    track_created: 'создал трек',
-                    track_updated: 'обновил трек',
-                    deadline_changed: 'изменил срок трека',
-                    plan_updated: 'изменил план / сроки',
-                    item_created: 'добавил тему / задачу',
-                    item_updated: 'обновил тему / задачу',
-                    item_deleted: 'удалил тему / задачу',
-                    task_claimed: 'взял задачу в работу',
-                    progress_updated: 'обновил прогресс',
-                    invite_sent: 'отправил приглашение',
-                    invite_accepted: 'принял приглашение',
-                    invite_declined: 'отклонил приглашение',
-                    role_changed: 'изменил роль участника',
-                    member_removed: 'удалил участника',
-                    doc_created: 'создал документ',
-                    doc_updated: 'сохранил ревизию документа',
+                    track_created: t('actTrackCreated'),
+                    track_updated: t('actTrackUpdated'),
+                    deadline_changed: t('actDeadlineChanged'),
+                    plan_updated: t('actPlanUpdated'),
+                    item_created: t('actItemCreated'),
+                    item_updated: t('actItemUpdated'),
+                    item_deleted: t('actItemDeleted'),
+                    task_claimed: t('actTaskClaimed'),
+                    progress_updated: t('actProgressUpdated'),
+                    invite_sent: t('actInviteSent'),
+                    invite_accepted: t('actInviteAccepted'),
+                    invite_declined: t('actInviteDeclined'),
+                    role_changed: t('actRoleChanged'),
+                    member_removed: t('actMemberRemoved'),
+                    doc_created: t('actDocCreated'),
+                    doc_updated: t('actDocUpdated'),
                   }
                   const catBadge = toneMap[ev.category] || 'neutral'
                   return (
@@ -2059,16 +2059,16 @@ export function TrackDetailPage({
                         <div className="flex items-center gap-2 flex-wrap text-sm">
                           <span className="font-semibold">{ev.actor_name}</span>
                           <span className="text-[var(--text-secondary)]">{actionLabels[ev.action] || ev.action}</span>
-                          {ev.target_title && <span className="font-medium">«{ev.target_title}»</span>}
+                          {ev.target_title && <span className="font-medium">“{ev.target_title}”</span>}
                           <Badge tone={catBadge}>{ev.category}</Badge>
                         </div>
                         {ev.details && <p className="text-xs text-[var(--text-secondary)]">{ev.details}</p>}
                         {ev.category === 'doc' && ev.target_id && (
                           <button
                             onClick={() => openNoteById(ev.target_id!)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[var(--accent)] text-xs font-medium text-[var(--accent)]"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-default)] hover:border-[var(--accent)] text-xs font-medium text-[var(--accent-text)]"
                           >
-                            <FileText size={12} /> Открыть документ
+                            <FileText size={12} /> {t('openDocBtn')}
                           </button>
                         )}
                         <div className="text-[11px] text-[var(--text-tertiary)]">
@@ -2174,10 +2174,10 @@ export function TrackDetailPage({
                     onChange={(e) => setAttachedNoteId(e.target.value)}
                     className="w-full h-9 px-3 text-xs"
                   >
-                    <option value="">None</option>
+                    <option value="">{t('noneOption')}</option>
                     {trackDocs.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.title} (rev #{d.latest_rev_num || 1} · +{d.last_added}/-{d.last_removed})
+                        {d.title} (#{d.latest_rev_num || 1} · +{d.last_added}/-{d.last_removed})
                       </option>
                     ))}
                   </select>
@@ -2190,7 +2190,7 @@ export function TrackDetailPage({
                     min="0"
                     value={actualHrs}
                     onChange={(e) => setActualHrs(e.target.value)}
-                    placeholder="1.5h"
+                    placeholder="1.5"
                     className="w-full h-9 px-3 text-sm font-mono"
                   />
                 </div>
@@ -2202,7 +2202,7 @@ export function TrackDetailPage({
                   rows={2}
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
-                  placeholder="Short note on what clicked or what’s next…"
+                  placeholder={t('commitMessagePlaceholder')}
                   className="w-full p-2.5 text-sm"
                 />
               </div>
@@ -2216,7 +2216,7 @@ export function TrackDetailPage({
               >
                 {t('cancel')}
               </button>
-              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+              <button className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5">
                 <span>
                   {t('saveChange')} ({pct}%)
                 </span>
@@ -2267,14 +2267,14 @@ export function TrackDetailPage({
                 autoFocus
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="e.g. Chapter 3: Select & Timeouts"
+                placeholder={t('title')}
                 className="w-full ui-composer-title text-[var(--text-primary)]"
               />
               <textarea
                 rows={2}
                 value={newDesc}
                 onChange={(e) => setNewDesc(e.target.value)}
-                placeholder="Add scope, chapters, or [[wikilink]] notes…"
+                placeholder={t('description')}
                 className="w-full p-2.5 text-sm"
               />
 
@@ -2290,11 +2290,11 @@ export function TrackDetailPage({
                     </select>
                   </div>
                   <div>
-                    <label className="block mb-1">Priority</label>
+                    <label className="block mb-1">{t('priorityLabel')}</label>
                     <select value={newPriority} onChange={(e) => setNewPriority(Number(e.target.value))} className="w-full h-9 px-2.5 text-xs">
-                      <option value={1}>P1 · High</option>
-                      <option value={2}>P2 · Normal</option>
-                      <option value={3}>P3 · Low</option>
+                      <option value={1}>{t('prioHigh')}</option>
+                      <option value={2}>{t('prioNormal')}</option>
+                      <option value={3}>{t('prioLow')}</option>
                     </select>
                   </div>
                 </div>
@@ -2302,24 +2302,24 @@ export function TrackDetailPage({
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block mb-1">Group</label>
-                  <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="Core" className="w-full h-9 px-3 text-xs" />
+                  <label className="block mb-1">{t('groupLabel')}</label>
+                  <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} className="w-full h-9 px-3 text-xs" />
                 </div>
                 <div>
-                  <label className="block mb-1">Size ({unitLabel})</label>
+                  <label className="block mb-1">{t('sizeLabel')} ({unitLabel})</label>
                   <input type="number" step="0.5" value={newUnits} onChange={(e) => setNewUnits(e.target.value)} className="w-full h-9 px-3 text-xs font-mono" />
                 </div>
                 <div>
-                  <label className="block mb-1">Est. hours</label>
+                  <label className="block mb-1">{t('estHoursLabel')}</label>
                   <input type="number" step="0.5" value={newHours} onChange={(e) => setNewHours(e.target.value)} className="w-full h-9 px-3 text-xs font-mono" />
                 </div>
               </div>
 
               {snap.items.length > 0 && (
                 <div>
-                  <label className="block mb-1">Depends on (optional)</label>
+                  <label className="block mb-1">{t('dependsOnLabel')}</label>
                   <select value={newDep} onChange={(e) => setNewDep(e.target.value)} className="w-full h-9 px-3 text-xs">
-                    <option value="">None</option>
+                    <option value="">{t('noneOption')}</option>
                     {snap.items.map((x) => (
                       <option key={x.id} value={x.id}>{x.title}</option>
                     ))}
@@ -2336,7 +2336,7 @@ export function TrackDetailPage({
               >
                 {t('cancel')}
               </button>
-              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+              <button className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5">
                 <span>{t('create')}</span>
                 <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
               </button>
@@ -2366,17 +2366,17 @@ export function TrackDetailPage({
                 autoFocus
                 value={docTitle}
                 onChange={(e) => setDocTitle(e.target.value)}
-                placeholder="Channel axioms & nil channels…"
+                placeholder={t('untitled')}
                 className="w-full ui-composer-title text-[var(--text-primary)]"
               />
               <div className="space-y-1.5">
-                <div className="ui-section-label">Visibility</div>
+                <div className="ui-section-label">{t('accessLabel')}</div>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      ['track', 'Track', 'Shared with track'],
-                      ['team', 'Team', 'Whole workspace'],
-                      ['private', 'Private', 'Only me'],
+                      ['track', t('visTrack'), t('projectLabel')],
+                      ['team', t('visTeam'), t('teamLabel')],
+                      ['private', t('visPrivate'), t('myDrafts')],
                     ] as const
                   ).map(([val, lbl, sub]) => {
                     const active = docVis === val
@@ -2407,7 +2407,7 @@ export function TrackDetailPage({
               >
                 {t('cancel')}
               </button>
-              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+              <button className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5">
                 <span>{t('create')}</span>
                 <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
               </button>
@@ -2436,20 +2436,20 @@ export function TrackDetailPage({
                     type="text"
                     value={invEmail}
                     onChange={(e) => setInvEmail(e.target.value.replace(/^@+/, ''))}
-                    placeholder="teammate (или email)"
+                    placeholder={t('usernameOrEmailPlaceholder')}
                     className="w-full h-10 pl-8 pr-3 text-sm"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <div className="ui-section-label">Роль участника / Role</div>
+                <div className="ui-section-label">{t('roleLabel')}</div>
                 <div className={`grid ${isAdmin ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2`}>
                   {(
                     [
-                      ['editor', t('roleEditor'), 'Edit items, 0–100% & vault docs', true],
-                      ['admin', t('roleAdmin'), 'Manage plan, deadlines & roles', isAdmin],
-                      ['guest', t('roleGuest'), 'Read-only vault & progress view', true],
+                      ['editor', t('roleEditor'), t('roleEditorDesc'), true],
+                      ['admin', t('roleAdmin'), t('roleAdminDesc'), isAdmin],
+                      ['guest', t('roleGuest'), t('roleGuestDesc'), true],
                     ] as const
                   )
                     .filter(([, , , show]) => show)
@@ -2477,12 +2477,12 @@ export function TrackDetailPage({
               </div>
 
               <div>
-                <label className="block mb-1">Message (optional)</label>
+                <label className="block mb-1">{t('inviteMessageLabel')}</label>
                 <textarea
                   rows={2}
                   value={invMsg}
                   onChange={(e) => setInvMsg(e.target.value)}
-                  placeholder="Let’s tackle this track together…"
+                  placeholder={t('inviteMessagePlaceholder')}
                   className="w-full p-2.5 text-sm"
                 />
               </div>
@@ -2496,7 +2496,7 @@ export function TrackDetailPage({
               >
                 {t('cancel')}
               </button>
-              <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+              <button className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5">
                 <span>{t('invite')}</span>
                 <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
               </button>
@@ -2543,7 +2543,7 @@ export function TrackDetailPage({
                     onClick={() => setTrDueEdit(addDaysISO(trDueEdit || sched?.today || '', d))}
                     className="h-7 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] hover:border-[var(--accent)] text-xs font-medium"
                   >
-                    +{d} дн.
+                    +{d}d
                   </button>
                 ))}
                 <button
@@ -2551,7 +2551,7 @@ export function TrackDetailPage({
                   onClick={() => setTrDueEdit('')}
                   className="h-7 px-2.5 rounded-md border border-[var(--border-default)] text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
                 >
-                  Авто
+                  {t('autoLabel')}
                 </button>
               </div>
             </div>
@@ -2586,7 +2586,7 @@ export function TrackDetailPage({
               <button type="button" onClick={() => setShowEditTrack(false)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
                 {t('cancel')}
               </button>
-              <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('save')}</button>
+              <button className="h-9 px-4 rounded-lg ui-btn-primary text-white text-sm font-medium">{t('save')}</button>
             </div>
           </form>
         </Modal>
@@ -2607,7 +2607,7 @@ export function TrackDetailPage({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Группа</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('groupLabel')}</label>
                 <input
                   value={ipGroup}
                   onChange={(e) => setIpGroup(e.target.value)}
@@ -2617,7 +2617,7 @@ export function TrackDetailPage({
             </div>
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Объём ({unitLabel})</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('sizeLabel')} ({unitLabel})</label>
                 <input
                   type="number"
                   step="0.5"
@@ -2628,7 +2628,7 @@ export function TrackDetailPage({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Оценка (часы)</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('estHoursLabel')}</label>
                 <input
                   type="number"
                   step="0.5"
@@ -2639,21 +2639,21 @@ export function TrackDetailPage({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Приоритет</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('priorityLabel')}</label>
                 <select
                   value={ipPriority}
                   onChange={(e) => setIpPriority(Number(e.target.value))}
                   className="w-full h-9 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
                 >
-                  <option value={1}>Высокий (P1)</option>
-                  <option value={2}>Обычный (P2)</option>
-                  <option value={3}>Низкий (P3)</option>
+                  <option value={1}>{t('prioHigh')}</option>
+                  <option value={2}>{t('prioNormal')}</option>
+                  <option value={3}>{t('prioLow')}</option>
                 </select>
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Фиксированный старт (опц.)</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('pinnedStartLabel')}</label>
                 <input
                   type="date"
                   value={ipStart}
@@ -2668,7 +2668,7 @@ export function TrackDetailPage({
                       onClick={() => setIpStart(addDaysISO(sched?.today || '', d))}
                       className="h-6 px-2 rounded border border-[var(--border-default)] bg-[var(--bg-sidebar)] text-[11px] hover:border-[var(--accent)]"
                     >
-                      {d === 0 ? 'Сегодня' : `+${d}д`}
+                      {d === 0 ? t('today') : `+${d}d`}
                     </button>
                   ))}
                   <button
@@ -2676,12 +2676,12 @@ export function TrackDetailPage({
                     onClick={() => setIpStart('')}
                     className="h-6 px-2 rounded border border-[var(--border-default)] text-[11px] text-[var(--text-tertiary)]"
                   >
-                    Авто
+                    {t('autoLabel')}
                   </button>
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Дедлайн темы (опц.)</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('itemDueLabel')}</label>
                 <input
                   type="date"
                   value={ipDue}
@@ -2692,13 +2692,13 @@ export function TrackDetailPage({
             </div>
             {snap.items.length > 1 && (
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Зависит от темы (сначала пройти)</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">{t('dependsOnLabel')}</label>
                 <select
                   value={ipDep}
                   onChange={(e) => setIpDep(e.target.value)}
                   className="w-full h-9 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm"
                 >
-                  <option value="">Без зависимости</option>
+                  <option value="">{t('noneOption')}</option>
                   {snap.items
                     .filter((x) => x.id !== editPlanItem.id)
                     .map((x) => (
@@ -2715,13 +2715,13 @@ export function TrackDetailPage({
                 onClick={() => handleDeleteItem(editPlanItem.id)}
                 className="h-9 px-3 rounded-md bg-[var(--danger-soft)] text-[var(--danger)] text-xs font-medium inline-flex items-center gap-1.5"
               >
-                <Trash2 size={13} /> Удалить
+                <Trash2 size={13} /> {t('deleteBtn')}
               </button>
               <div className="flex gap-2">
                 <button type="button" onClick={() => setEditPlanItem(null)} className="h-9 px-4 rounded-md border border-[var(--border-strong)] text-sm">
                   {t('cancel')}
                 </button>
-                <button className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium">{t('save')}</button>
+                <button className="h-9 px-4 rounded-lg ui-btn-primary text-white text-sm font-medium">{t('save')}</button>
               </div>
             </div>
           </form>
@@ -2732,30 +2732,30 @@ export function TrackDetailPage({
       {showMyPlan && calDraft && (
         <Modal
           title={t('adjustMyPlan')}
-          subtitle="Подстройте свой реальный график часов, выходные дни и дедлайн — план и доска темпа пересчитаются сразу."
+          subtitle={t('adjustPlanSubtitle')}
           onClose={() => setShowMyPlan(false)}
         >
           <form onSubmit={saveMyPlan} className="space-y-4">
             {/* Weekly hours per weekday */}
             <div>
               <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-2">
-                {t('weeklyHours')} (итого:{' '}
-                {WEEK_DAYS.reduce((acc, d) => acc + (Number(calDraft.weekly_hours[d.key]) || 0), 0).toFixed(1)} ч/нед)
+                {t('weeklyHours')} ({t('totalLabel')}:{' '}
+                {WEEK_DAY_KEYS.reduce((acc, k) => acc + (Number(calDraft.weekly_hours[k]) || 0), 0).toFixed(1)}h {t('perWeek')})
               </label>
               <div className="grid grid-cols-7 gap-1.5">
-                {WEEK_DAYS.map((d) => (
-                  <div key={d.key} className="text-center">
-                    <div className="text-[11px] font-medium text-[var(--text-tertiary)] mb-1">{d.label}</div>
+                {WEEK_DAY_KEYS.map((k) => (
+                  <div key={k} className="text-center">
+                    <div className="text-[11px] font-medium text-[var(--text-tertiary)] mb-1">{WEEK_DAY_LABELS[k]?.[locale] ?? k}</div>
                     <input
                       type="number"
                       step="0.5"
                       min="0"
                       max="16"
-                      value={calDraft.weekly_hours[d.key] ?? 0}
+                      value={calDraft.weekly_hours[k] ?? 0}
                       onChange={(e) =>
                         setCalDraft({
                           ...calDraft,
-                          weekly_hours: { ...calDraft.weekly_hours, [d.key]: parseFloat(e.target.value) || 0 },
+                          weekly_hours: { ...calDraft.weekly_hours, [k]: parseFloat(e.target.value) || 0 },
                         })
                       }
                       className="w-full h-9 px-1 text-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-semibold"
@@ -2793,7 +2793,7 @@ export function TrackDetailPage({
             {canEdit && (
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                  Целевая дата трека ({snap.track.title})
+                  {t('dueDate')} ({snap.track.title})
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
                   <input
@@ -2809,7 +2809,7 @@ export function TrackDetailPage({
                       onClick={() => setTrDueEdit(addDaysISO(trDueEdit || sched?.today || '', d))}
                       className="h-9 px-2.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] hover:border-[var(--accent)] text-xs font-medium"
                     >
-                      +{d}д
+                      +{d}d
                     </button>
                   ))}
                 </div>
@@ -2818,7 +2818,7 @@ export function TrackDetailPage({
 
             {/* Days off / special busy days */}
             <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] space-y-2.5">
-              <div className="text-xs font-semibold text-[var(--text-secondary)]">Выходные / особые дни (перенос нагрузки)</div>
+              <div className="text-xs font-semibold text-[var(--text-secondary)]">{t('bufferDaysOffTitle')}</div>
               <div className="grid grid-cols-[1fr_70px_1fr_auto] gap-1.5">
                 <input
                   type="date"
@@ -2833,13 +2833,13 @@ export function TrackDetailPage({
                   max="12"
                   value={dayOffHours}
                   onChange={(e) => setDayOffHours(e.target.value)}
-                  placeholder="0ч"
+                  placeholder="0h"
                   className="h-8 px-2 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs"
                 />
                 <input
                   value={dayOffReason}
                   onChange={(e) => setDayOffReason(e.target.value)}
-                  placeholder="Экзамен / работа"
+                  placeholder={t('dayOffReasonPlaceholder')}
                   className="h-8 px-2 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs"
                 />
                 <button
@@ -2854,7 +2854,7 @@ export function TrackDetailPage({
                     setDayOffDate('')
                     setDayOffReason('')
                   }}
-                  className="h-8 px-2.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-semibold"
+                  className="h-8 px-2.5 rounded bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold"
                 >
                   +
                 </button>
@@ -2888,9 +2888,9 @@ export function TrackDetailPage({
               </button>
               <button
                 disabled={planSaving}
-                className="h-9 px-4 rounded-md bg-[var(--accent)] text-white text-sm font-medium disabled:opacity-50"
+                className="h-9 px-4 rounded-lg ui-btn-primary text-white text-sm font-medium disabled:opacity-50"
               >
-                {planSaving ? '…' : 'Сохранить и пересчитать'}
+                {planSaving ? '…' : t('applyRecalculate')}
               </button>
             </div>
           </form>
@@ -2899,12 +2899,12 @@ export function TrackDetailPage({
 
       {/* APS Quick-Fix Confirmation Preview Modal (never writes before explicit confirmation) */}
       {pendingQuickFix && (
-        <Modal title="Подтвердить изменение плана" onClose={() => setPendingQuickFix(null)} size="md">
+        <Modal title={t('confirmPlanChangeTitle')} onClose={() => setPendingQuickFix(null)} size="md">
           <div className="space-y-3 text-[13px]">
             <div className="font-medium text-[var(--text-primary)]">{pendingQuickFix.label}</div>
             <p className="text-[var(--text-secondary)] leading-relaxed">{pendingQuickFix.summary}</p>
             <div className="px-3 py-2 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] text-xs text-[var(--text-secondary)]">
-              Область действия: <span className="text-[var(--text-primary)] font-medium">{pendingQuickFix.scope}</span>
+              {t('scopeLabel')}: <span className="text-[var(--text-primary)] font-medium">{pendingQuickFix.scope}</span>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -2912,15 +2912,15 @@ export function TrackDetailPage({
                 onClick={() => setPendingQuickFix(null)}
                 className="h-9 px-3.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
               >
-                Отмена
+                {t('cancel')}
               </button>
               <button
                 type="button"
                 disabled={applyingQuickFix}
                 onClick={() => void confirmQuickFix()}
-                className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold disabled:opacity-50"
+                className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-semibold disabled:opacity-50"
               >
-                {applyingQuickFix ? 'Применяем…' : 'Применить'}
+                {applyingQuickFix ? t('applying') : t('applyBtn')}
               </button>
             </div>
           </div>

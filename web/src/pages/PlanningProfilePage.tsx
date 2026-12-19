@@ -1,60 +1,61 @@
 import React, { useEffect, useState } from 'react'
 import { BookOpen, Monitor, ListChecks, Clock, Target, Check, Plus, Flame, Sparkles } from 'lucide-react'
 import { api, CalendarSettings, PlanningProfile } from '../lib/api'
-import { useI18n } from '../i18n'
+import { Locale, useI18n } from '../i18n'
 import { Badge, Kbd } from '../components/UI'
 
-const DAYS = [
-  { key: 'mon', label: 'Mon' },
-  { key: 'tue', label: 'Tue' },
-  { key: 'wed', label: 'Wed' },
-  { key: 'thu', label: 'Thu' },
-  { key: 'fri', label: 'Fri' },
-  { key: 'sat', label: 'Sat' },
-  { key: 'sun', label: 'Sun' },
-] as const
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 
-const PRESETS: { id: string; title: string; sub: string; hours: Record<string, number>; wip: number; buf: number }[] = [
-  {
-    id: 'student',
-    title: '🎓 Student Rhythm',
-    sub: '12.0h / wk · Balanced',
-    hours: { mon: 2, tue: 2, wed: 1.5, thu: 2, fri: 1.5, sat: 3, sun: 0 },
-    wip: 2,
-    buf: 15,
-  },
-  {
-    id: 'working',
-    title: '💼 Working Dev',
-    sub: '8.0h / wk · Evenings',
-    hours: { mon: 1, tue: 1, wed: 1, thu: 1, fri: 1, sat: 2, sun: 1 },
-    wip: 2,
-    buf: 15,
-  },
-  {
-    id: 'sprint',
-    title: '🔥 Exam Sprint',
-    sub: '18.0h / wk · High focus',
-    hours: { mon: 2.5, tue: 2.5, wed: 2.5, thu: 2.5, fri: 2.5, sat: 3.5, sun: 2 },
-    wip: 2,
-    buf: 10,
-  },
-  {
-    id: 'weekends',
-    title: '🌙 Weekends Only',
-    sub: '6.0h / wk · Sat–Sun',
-    hours: { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 3.5, sun: 2.5 },
-    wip: 1,
-    buf: 20,
-  },
-]
+const DAY_LABELS: Record<string, Record<Locale, string>> = {
+  mon: { ko: '월', en: 'Mon', ru: 'Пн' },
+  tue: { ko: '화', en: 'Tue', ru: 'Вт' },
+  wed: { ko: '수', en: 'Wed', ru: 'Ср' },
+  thu: { ko: '목', en: 'Thu', ru: 'Чт' },
+  fri: { ko: '금', en: 'Fri', ru: 'Пт' },
+  sat: { ko: '토', en: 'Sat', ru: 'Сб' },
+  sun: { ko: '일', en: 'Sun', ru: 'Вс' },
+}
 
 function sumHours(wh: Record<string, number>): number {
-  return DAYS.reduce((acc, d) => acc + (Number(wh[d.key]) || 0), 0)
+  return DAY_KEYS.reduce((acc, k) => acc + (Number(wh[k]) || 0), 0)
 }
 
 export function PlanningProfilePage() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
+  const PRESETS = [
+    {
+      id: 'student',
+      title: t('presetStudentTitle'),
+      sub: t('presetStudentSub'),
+      hours: { mon: 2, tue: 2, wed: 1.5, thu: 2, fri: 1.5, sat: 3, sun: 0 } as Record<string, number>,
+      wip: 2,
+      buf: 15,
+    },
+    {
+      id: 'working',
+      title: t('presetWorkingTitle'),
+      sub: t('presetWorkingSub'),
+      hours: { mon: 1, tue: 1, wed: 1, thu: 1, fri: 1, sat: 2, sun: 1 } as Record<string, number>,
+      wip: 2,
+      buf: 15,
+    },
+    {
+      id: 'sprint',
+      title: t('presetSprintTitle'),
+      sub: t('presetSprintSub'),
+      hours: { mon: 2.5, tue: 2.5, wed: 2.5, thu: 2.5, fri: 2.5, sat: 3.5, sun: 2 } as Record<string, number>,
+      wip: 2,
+      buf: 10,
+    },
+    {
+      id: 'weekends',
+      title: t('presetWeekendTitle'),
+      sub: t('presetWeekendSub'),
+      hours: { mon: 0, tue: 0, wed: 0, thu: 0, fri: 0, sat: 3.5, sun: 2.5 } as Record<string, number>,
+      wip: 1,
+      buf: 20,
+    },
+  ]
   const [prof, setProf] = useState<PlanningProfile | null>(null)
   const [savedCal, setSavedCal] = useState<CalendarSettings | null>(null)
   const [cal, setCal] = useState<CalendarSettings | null>(null)
@@ -84,7 +85,7 @@ export function PlanningProfilePage() {
   }, [])
 
   if (!prof || !cal || !savedCal) {
-    return <div className="p-8 text-sm text-[var(--text-tertiary)]">Loading Planning Studio…</div>
+    return <div className="p-8 text-sm text-[var(--text-tertiary)]">{t('loading')}</div>
   }
 
   const pageSpeed = prof.unit_speeds.find((u) => u.unit === 'pages')?.units_per_hour || 14
@@ -92,8 +93,8 @@ export function PlanningProfilePage() {
 
   const beforeWk = Math.max(0.5, sumHours(savedCal.weekly_hours))
   const newWk = sumHours(cal.weekly_hours)
-  const maxDayHrs = Math.max(4, ...DAYS.map((d) => Number(cal.weekly_hours[d.key]) || 0))
-  const peakDay = DAYS.reduce((best, d) => ((cal.weekly_hours[d.key] || 0) > (cal.weekly_hours[best] || 0) ? d.key : best), 'mon')
+  const maxDayHrs = Math.max(4, ...DAY_KEYS.map((k) => Number(cal.weekly_hours[k]) || 0))
+  const peakDay = DAY_KEYS.reduce((best, k) => ((cal.weekly_hours[k] || 0) > (cal.weekly_hours[best] || 0) ? k : best), 'mon' as string)
 
   const isDirty = JSON.stringify(cal) !== JSON.stringify(savedCal)
   const beforeWks = (estHours / beforeWk).toFixed(1)
@@ -136,19 +137,19 @@ export function PlanningProfilePage() {
       <div className="h-12 px-5 md:px-6 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5">
           <Sparkles size={15} className="text-[var(--accent-text)]" />
-          <span className="text-sm font-semibold tracking-tight">{t('planningProfile')} · Studio</span>
-          <Badge tone="neutral">Private</Badge>
+          <span className="text-sm font-semibold tracking-tight">{t('planningProfile')}</span>
+          <Badge tone="neutral">{t('studioBadge')}</Badge>
         </div>
         <div className="flex items-center gap-2">
-          {savedOk && <Badge tone="success">✓ Saved &amp; synced with APS</Badge>}
+          {savedOk && <Badge tone="success">{t('savedSyncedAps')}</Badge>}
           <button
             type="button"
             onClick={handleSave}
             disabled={saving || !isDirty}
-            className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-white text-xs font-medium inline-flex items-center gap-1.5"
+            className="h-8 px-3.5 rounded-lg ui-btn-primary disabled:opacity-45 text-white text-xs font-medium inline-flex items-center gap-1.5"
           >
             <Check size={13} />
-            <span>{saving ? 'Saving…' : 'Apply & Recalculate'}</span>
+            <span>{saving ? t('saving') : t('applyRecalculate')}</span>
             <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5 hidden sm:inline-flex">↵</Kbd>
           </button>
         </div>
@@ -160,14 +161,14 @@ export function PlanningProfilePage() {
           {/* ================= LEFT: CAPACITY SCULPTOR & GUARDRAILS ================= */}
           <div className="space-y-5 min-w-0">
             {/* 01 · Rhythm Presets */}
-            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="ui-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="ui-section-label">01 · Weekly Rhythm Presets (1-Click)</span>
-                <span className="text-[11px] text-[var(--text-tertiary)]">Click any preset or sculpt individual days below</span>
+                <span className="ui-section-label">{t('rhythmPresetsTitle')}</span>
+                <span className="text-[11px] text-[var(--text-tertiary)]">{t('rhythmPresetsHint')}</span>
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {PRESETS.map((pr) => {
-                  const active = DAYS.every((d) => (cal.weekly_hours[d.key] || 0) === pr.hours[d.key])
+                  const active = DAY_KEYS.every((k) => (cal.weekly_hours[k] || 0) === pr.hours[k])
                   return (
                     <button
                       key={pr.id}
@@ -193,35 +194,35 @@ export function PlanningProfilePage() {
             </div>
 
             {/* 02 · Interactive Weekly Capacity Bar Sculptor */}
-            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
+            <div className="ui-card p-5 space-y-4">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div>
-                  <div className="ui-section-label">02 · Sculpt Your Real Week (Mon–Sun)</div>
+                  <div className="ui-section-label">{t('sculptWeekTitle')}</div>
                   <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-                    Click a bar column to set hours or use + / − to fine-tune each day.
+                    {t('sculptWeekHint')}
                   </p>
                 </div>
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-3xl font-bold font-mono tracking-tight text-[var(--accent-text)]">
                     {newWk.toFixed(1)}h
                   </span>
-                  <span className="text-xs text-[var(--text-tertiary)]">/ week</span>
+                  <span className="text-xs text-[var(--text-tertiary)]">{t('perWeek')}</span>
                 </div>
               </div>
 
               <div className="grid grid-cols-7 gap-2 sm:gap-3 pt-1">
-                {DAYS.map((d) => {
-                  const hrs = Number(cal.weekly_hours[d.key]) || 0
+                {DAY_KEYS.map((key) => {
+                  const hrs = Number(cal.weekly_hours[key]) || 0
                   const pctH = Math.max(8, Math.round((hrs / maxDayHrs) * 100))
-                  const isPeak = hrs > 0 && d.key === peakDay
+                  const isPeak = hrs > 0 && key === peakDay
                   return (
-                    <div key={d.key} className="flex flex-col items-center gap-2">
+                    <div key={key} className="flex flex-col items-center gap-2">
                       <span
                         className={`text-[11px] font-mono font-semibold ${
                           isPeak ? 'text-[var(--accent-text)]' : hrs > 0 ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]'
                         }`}
                       >
-                        {hrs > 0 ? `${hrs.toFixed(1)}h` : 'Rest'}
+                        {hrs > 0 ? `${hrs.toFixed(1)}h` : t('restDay')}
                       </span>
 
                       {/* Clickable Vertical Sculpting Slot */}
@@ -229,9 +230,8 @@ export function PlanningProfilePage() {
                         onClick={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect()
                           const ratio = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height))
-                          setDayHours(d.key, ratio * Math.max(5, maxDayHrs))
+                          setDayHours(key, ratio * Math.max(5, maxDayHrs))
                         }}
-                        title="Click to sculpt hours"
                         className="w-full h-36 rounded-xl bg-[var(--bg-app)] border border-[var(--border-default)] hover:border-[var(--border-strong)] p-1 flex items-end cursor-pointer transition-colors"
                       >
                         <div
@@ -255,15 +255,15 @@ export function PlanningProfilePage() {
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setDayHours(d.key, hrs - 0.5)}
+                          onClick={() => setDayHours(key, hrs - 0.5)}
                           className="w-5 h-5 rounded bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[11px] font-mono text-[var(--text-secondary)]"
                         >
                           −
                         </button>
-                        <span className="text-[11px] font-medium text-[var(--text-secondary)] w-7 text-center">{d.label}</span>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)] w-7 text-center">{DAY_LABELS[key]?.[locale] ?? key}</span>
                         <button
                           type="button"
-                          onClick={() => setDayHours(d.key, hrs + 0.5)}
+                          onClick={() => setDayHours(key, hrs + 0.5)}
                           className="w-5 h-5 rounded bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[11px] font-mono text-[var(--text-secondary)]"
                         >
                           +
@@ -278,17 +278,17 @@ export function PlanningProfilePage() {
             {/* 03 · WIP Limit + 04 · Safety Buffer & Days Off */}
             <div className="grid md:grid-cols-2 gap-5">
               {/* WIP Limit */}
-              <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="ui-card p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="ui-section-label">03 · WIP Limit (Parallel Focus)</span>
-                  <Badge tone="purple">Sweet spot: {prof.optimal_wip}</Badge>
+                  <span className="ui-section-label">{t('wipSectionTitle')}</span>
+                  <Badge tone="purple">{t('sweetSpot')}: {prof.optimal_wip}</Badge>
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   {[
-                    { n: 1, lbl: '1', sub: 'Laser' },
-                    { n: 2, lbl: '2 ★', sub: '1.4× fast' },
-                    { n: 3, lbl: '3', sub: 'Avg' },
-                    { n: 4, lbl: '4+', sub: '0.6×' },
+                    { n: 1, lbl: '1', sub: t('wipSub1') },
+                    { n: 2, lbl: '2 ★', sub: t('wipSub2') },
+                    { n: 3, lbl: '3', sub: t('wipSub3') },
+                    { n: 4, lbl: '4+', sub: t('wipSub4') },
                   ].map((opt) => {
                     const active = cal.wip_limit === opt.n || (opt.n === 4 && cal.wip_limit >= 4)
                     return (
@@ -314,14 +314,14 @@ export function PlanningProfilePage() {
                   })}
                 </div>
                 <p className="text-[11px] text-[var(--text-tertiary)]">
-                  Limiting parallel topics prevents context-switching and keeps Today&apos;s Focus calm.
+                  {t('wipExplainer')}
                 </p>
               </div>
 
               {/* Safety Buffer & Days Off */}
-              <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="ui-card p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="ui-section-label">04 · Safety Buffer &amp; Days Off</span>
+                  <span className="ui-section-label">{t('bufferDaysOffTitle')}</span>
                   <Badge tone="accent">{cal.safety_buffer_pct}%</Badge>
                 </div>
                 <input
@@ -358,7 +358,7 @@ export function PlanningProfilePage() {
                   <input
                     value={offReason}
                     onChange={(e) => setOffReason(e.target.value)}
-                    placeholder="Exam / trip"
+                    placeholder={t('dayOffReasonPlaceholder')}
                     className="h-8 px-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-app)] text-[11px]"
                   />
                   <button
@@ -399,51 +399,52 @@ export function PlanningProfilePage() {
           {/* ================= RIGHT: LIVE WHAT-IF FORECAST & PERSONAL PACE ================= */}
           <div className="space-y-5">
             {/* Live What-If Forecast Card */}
-            <div className="rounded-2xl border border-[var(--accent)]/70 bg-[var(--bg-surface)] p-5 space-y-4">
+            <div className="rounded-2xl border border-[var(--accent)]/60 bg-[var(--bg-surface)] shadow-sm p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="ui-section-label !text-[var(--accent-text)]">Live What-If Forecast</span>
+                <span className="ui-section-label !text-[var(--accent-text)]">{t('forecastTitle')}</span>
                 <Badge tone={newWk >= beforeWk ? 'success' : 'warning'}>
-                  {newWk === beforeWk ? 'Unchanged' : newWk > beforeWk ? `+${(newWk - beforeWk).toFixed(1)}h / wk` : `${(newWk - beforeWk).toFixed(1)}h / wk`}
+                  {newWk === beforeWk ? t('unchanged') : newWk > beforeWk ? `+${(newWk - beforeWk).toFixed(1)}h ${t('perWeek')}` : `${(newWk - beforeWk).toFixed(1)}h ${t('perWeek')}`}
                 </Badge>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-default)] space-y-1">
-                  <div className="text-[10.5px] font-mono text-[var(--text-tertiary)]">SAVED ({beforeWk.toFixed(1)}h/wk)</div>
-                  <div className="text-lg font-bold font-mono text-[var(--text-secondary)]">~{beforeWks} wks</div>
-                  <div className="text-[11px] text-[var(--text-tertiary)]">for {pagesInput} pages</div>
+                  <div className="text-[10.5px] font-mono text-[var(--text-tertiary)]">{t('savedPlanLabel')} ({beforeWk.toFixed(1)}h)</div>
+                  <div className="text-lg font-bold font-mono text-[var(--text-secondary)]">~{beforeWks} {t('weeksShort')}</div>
+                  <div className="text-[11px] text-[var(--text-tertiary)]">{t('forPagesLabel')} {pagesInput} {t('unitPages')}</div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[var(--success-soft)] border border-[var(--success)]/60 space-y-1">
-                  <div className="text-[10.5px] font-mono text-[var(--success)]">NEW PLAN ({newWk.toFixed(1)}h/wk)</div>
-                  <div className="text-lg font-bold font-mono text-[var(--text-primary)]">~{newWks} wks</div>
-                  <div className="text-[11px] text-[var(--success)]">WIP {cal.wip_limit} · Buf {cal.safety_buffer_pct}%</div>
+                  <div className="text-[10.5px] font-mono text-[var(--success)]">{t('newPlanLabel')} ({newWk.toFixed(1)}h)</div>
+                  <div className="text-lg font-bold font-mono text-[var(--text-primary)]">~{newWks} {t('weeksShort')}</div>
+                  <div className="text-[11px] text-[var(--success)]">WIP {cal.wip_limit} · {cal.safety_buffer_pct}%</div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleSave}
                 disabled={saving || !isDirty}
-                className="w-full h-9 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-white text-xs font-semibold transition-colors"
+                className="w-full h-9 rounded-xl ui-btn-primary disabled:opacity-45 text-white text-xs font-semibold transition-colors"
               >
-                {saving ? 'Applying…' : isDirty ? 'Apply Plan & Recalculate All Tracks' : 'Plan Up to Date'}
+                {saving ? t('applying') : isDirty ? t('applyPlanAllTracks') : t('planUpToDate')}
               </button>
             </div>
 
             {/* Auto-Calibrated Personal Pace + Book Estimator */}
-            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3.5">
+            <div className="ui-card p-5 space-y-3.5">
               <div className="flex items-center justify-between">
-                <span className="ui-section-label">Auto-Calibrated Pace</span>
-                <Badge tone="accent">{prof.pace_factor}× Real Speed</Badge>
+                <span className="ui-section-label">{t('autoPaceTitle')}</span>
+                <Badge tone="accent">{prof.pace_factor}× {t('realSpeedBadge')}</Badge>
               </div>
               <div className="space-y-2.5">
                 {prof.unit_speeds.map((u) => {
                   const Icon = u.unit === 'pages' ? BookOpen : u.unit === 'lectures' ? Monitor : u.unit === 'problems' ? ListChecks : Clock
+                  const unitTitle = u.unit === 'pages' ? t('unitPages') : u.unit === 'lectures' ? t('unitLectures') : u.unit === 'problems' ? t('unitProblems') : t('unitHours')
                   return (
                     <div key={u.unit} className="p-2.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-default)] flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Icon size={14} className="text-[var(--accent-text)] shrink-0" />
                         <div className="min-w-0">
-                          <div className="text-xs font-medium truncate">{u.label}</div>
-                          <div className="text-[10.5px] text-[var(--text-tertiary)]">{u.sample_count} completed</div>
+                          <div className="text-xs font-medium truncate">{unitTitle}</div>
+                          <div className="text-[10.5px] text-[var(--text-tertiary)]">{u.sample_count} {t('completedCount')}</div>
                         </div>
                       </div>
                       <span className="font-mono text-xs font-semibold text-[var(--accent-text)] shrink-0">{u.speed_value}</span>
@@ -461,18 +462,18 @@ export function PlanningProfilePage() {
                     onChange={(e) => setPagesInput(Number(e.target.value) || 0)}
                     className="w-16 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-strong)] font-mono text-xs text-[var(--text-primary)]"
                   />
-                  pages
+                  {t('unitPages')}
                 </span>
                 <span className="font-mono font-semibold text-[var(--success)]">
-                  → {estHours}h (~{newWks} wks)
+                  → {estHours}h (~{newWks} {t('weeksShort')})
                 </span>
               </div>
             </div>
 
             {/* 14-Day Steady Pace Heatmap */}
-            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="ui-card p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="ui-section-label">14-Day Steady Pace Heatmap</span>
+                <span className="ui-section-label">{t('steadyHeatmapTitle')}</span>
                 <Badge tone="success">
                   <Flame size={11} className="mr-1" /> {prof.steady_pace_pct}%
                 </Badge>
@@ -489,7 +490,7 @@ export function PlanningProfilePage() {
                   return (
                     <div
                       key={i}
-                      title={`Day ${i + 1}: ${v}%`}
+                      title={`${i + 1}: ${v}%`}
                       className="aspect-square rounded-md border border-[var(--border-default)]/50"
                       style={{ background: bg, opacity: op }}
                     />
@@ -497,7 +498,7 @@ export function PlanningProfilePage() {
                 })}
               </div>
               <p className="text-[11px] text-[var(--text-tertiary)]">
-                Consistent daily hits beat cramming — APS protects your streak across busy days.
+                {t('steadyHeatmapHint')}
               </p>
             </div>
           </div>

@@ -850,7 +850,7 @@ function OutlineEditorInner({
                       return next
                     })
                   }}
-                  title="Editorial Serif Reading Mode (Newsreader)"
+                  title={t('serifModeTitle')}
                   className={`ml-1 h-7 px-2 rounded-md text-xs font-serif transition-colors shrink-0 ${
                     serifMode
                       ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
@@ -867,7 +867,7 @@ function OutlineEditorInner({
               <div className="mx-4 mt-2 w-full max-w-[340px] rounded-xl ui-popover overflow-hidden z-30">
                 <div className="px-3.5 py-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] flex items-center justify-between text-[11px]">
                   <span className="font-mono font-medium text-[var(--accent-text)]">/insert</span>
-                  <span className="text-[var(--text-tertiary)]">Insert block</span>
+                  <span className="text-[var(--text-tertiary)]">{t('insertBlock')}</span>
                 </div>
                 <div className="p-1.5 space-y-2 max-h-72 overflow-y-auto">
                   <div>
@@ -949,7 +949,7 @@ function OutlineEditorInner({
                     provider.sendMeta({ title: next })
                     scheduleAutosave()
                   }}
-                  placeholder="Untitled"
+                  placeholder={t('untitled')}
                   className="w-full text-3xl sm:text-4xl font-bold tracking-[-0.025em] bg-transparent outline-none placeholder:text-[var(--text-tertiary)]"
                 />
 
@@ -1363,7 +1363,7 @@ function OutlineEditorInner({
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
               <div className="px-4 py-2.5 bg-[var(--bg-sidebar)] border-b border-[var(--border-default)] flex items-center justify-between text-xs">
                 <span className="font-medium">{title}.md</span>
-                <Badge tone="neutral">Unified diff</Badge>
+                <Badge tone="neutral">{t('unifiedDiff')}</Badge>
               </div>
               <div className="overflow-x-auto font-mono text-xs leading-6">
                 {!diff || diff.lines.length === 0 ? (

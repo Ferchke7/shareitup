@@ -124,7 +124,7 @@ export function GraphPage({
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="text-xs font-semibold tracking-tight text-[var(--text-primary)]">{t('graph')}</span>
           <Badge tone="wikilink">
-            {visibleNodes.length} notes · {visibleEdges.length} links
+            {visibleNodes.length} {t('notesCountLabel')} · {visibleEdges.length} {t('linksCountLabel')}
           </Badge>
         </div>
         <button
@@ -136,7 +136,7 @@ export function GraphPage({
               : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
-          <SlidersHorizontal size={12} /> Controls
+          <SlidersHorizontal size={12} /> {t('controlsLabel')}
         </button>
       </div>
 
@@ -145,9 +145,9 @@ export function GraphPage({
         {data.nodes.length === 0 ? (
           <div className="text-center space-y-2 p-8 max-w-md">
             <Sparkles size={24} className="mx-auto text-[var(--accent-text)] opacity-80" />
-            <p className="text-sm font-medium text-[var(--text-primary)]">Your Knowledge Graph is ready</p>
+            <p className="text-sm font-medium text-[var(--text-primary)]">{t('graphReadyTitle')}</p>
             <p className="text-xs text-[var(--text-tertiary)]">
-              Create Markdown notes and link them with <code className="px-1 py-0.5 rounded bg-[var(--bg-subtle)]">[[Title]]</code> to see your team’s constellation grow.
+              {t('graphReadyDesc')}
             </p>
           </div>
         ) : (
@@ -234,15 +234,15 @@ export function GraphPage({
         {hoveredNode && (
           <div className="absolute bottom-5 left-5 w-[310px] rounded-2xl ui-popover p-4 space-y-2 pointer-events-none">
             <div className="flex items-center justify-between gap-2">
-              <Badge tone="wikilink">{hoveredNode.collection || 'Vault'}</Badge>
+              <Badge tone="wikilink">{hoveredNode.collection || t('generalFolder')}</Badge>
               <span className="font-mono text-[10.5px] text-[var(--text-tertiary)]">
-                {degreeMap[hoveredNode.id] || 0} links
+                {degreeMap[hoveredNode.id] || 0} {t('linksCountLabel')}
               </span>
             </div>
             <div className="text-sm font-semibold text-[var(--text-primary)] leading-snug">{hoveredNode.label}</div>
             <div className="pt-1 flex items-center justify-between text-[11px] text-[var(--accent-text)]">
               <span className="inline-flex items-center gap-1">
-                <ArrowUpRight size={12} /> Click node to open in tab
+                <ArrowUpRight size={12} /> {t('clickNodeToOpen')}
               </span>
               <Kbd>↵</Kbd>
             </div>
@@ -252,31 +252,31 @@ export function GraphPage({
         {/* Floating Obsidian Graph Controls Panel (Top-Right) */}
         {controlsOpen && (
           <div className="absolute top-4 right-4 w-[252px] rounded-2xl ui-popover p-4 space-y-3.5 text-xs">
-            <div className="ui-section-label">Graph Filters &amp; Forces</div>
+            <div className="ui-section-label">{t('graphFiltersTitle')}</div>
             <div className="flex items-center gap-2 px-2.5 h-8 rounded-lg border border-[var(--border-default)] bg-[var(--bg-app)]">
               <Search size={12} className="text-[var(--text-tertiary)] shrink-0" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter path or title…"
+                placeholder={t('filterPathOrTitle')}
                 className="flex-1 bg-transparent text-xs outline-none text-[var(--text-primary)]"
               />
             </div>
 
             <div className="space-y-2">
               <label className="flex items-center justify-between cursor-pointer text-[var(--text-secondary)]">
-                <span>Show Labels</span>
+                <span>{t('showLabels')}</span>
                 <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />
               </label>
               <label className="flex items-center justify-between cursor-pointer text-[var(--text-secondary)]">
-                <span>Show Orphan Notes</span>
+                <span>{t('showOrphans')}</span>
                 <input type="checkbox" checked={showOrphans} onChange={(e) => setShowOrphans(e.target.checked)} />
               </label>
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
-                <span>Cluster Spread</span>
+                <span>{t('clusterSpread')}</span>
                 <span className="font-mono">{Math.round(spread * 100)}%</span>
               </div>
               <input
@@ -292,7 +292,7 @@ export function GraphPage({
 
             {collections.length > 0 && (
               <div className="pt-2 border-t border-[var(--border-default)] space-y-1.5">
-                <div className="ui-section-label">Color Groups</div>
+                <div className="ui-section-label">{t('colorGroups')}</div>
                 <div className="space-y-1 max-h-28 overflow-y-auto">
                   {collections.map((c) => (
                     <button

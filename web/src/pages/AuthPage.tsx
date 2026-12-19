@@ -307,20 +307,20 @@ export function AuthPage({ onAuth }: { onAuth: (u: User) => void }) {
         <div className="max-w-md space-y-6">
           <h2 className="text-3xl font-bold leading-tight">{t('appTagline')}</h2>
           <p className="text-base text-[var(--text-secondary)] leading-relaxed">{t('appSub')}</p>
-          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
             <div>
-              <div className="font-semibold text-sm">Go Concurrency Deep Dive</div>
-              <div className="text-xs text-[var(--text-tertiary)]">Study together · 5 participants · APS scheduled</div>
+              <div className="font-semibold text-sm">{t('authDemoTitle')}</div>
+              <div className="text-xs text-[var(--text-tertiary)]">{t('authDemoSub')}</div>
             </div>
             {[
-              ['Aziza K.', 86, 'var(--success)'],
-              ['Ferdavs A.', 64, 'var(--accent)'],
-              ['Malik S.', 52, 'var(--accent)'],
-              ['Dilnoza R.', 30, 'var(--warning)'],
+              ['김지연 · Jiyeon K.', 86, 'var(--success)'],
+              ['마지토프 · Ferdavs', 68, 'var(--accent)'],
+              ['박민수 · Minsu P.', 54, 'var(--accent)'],
+              ['이서윤 · Seoyun L.', 35, 'var(--warning)'],
             ].map(([n, pct, col]) => (
               <div key={n as string} className="flex items-center gap-3">
                 <Avatar name={n as string} size={26} />
-                <span className="text-sm w-28 truncate">{n as string}</span>
+                <span className="text-sm w-36 truncate">{n as string}</span>
                 <div className="flex-1">
                   <ProgressBar percent={pct as number} color={col as string} />
                 </div>
@@ -328,8 +328,8 @@ export function AuthPage({ onAuth }: { onAuth: (u: User) => void }) {
               </div>
             ))}
             <div className="pt-3 border-t border-[var(--border-default)] flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-              <History size={14} className="text-[var(--text-tertiary)]" />
-              <span>Aziza moved “Select &amp; timeouts” 40% → 100% · 2m ago</span>
+              <History size={14} className="text-[var(--text-tertiary)] shrink-0" />
+              <span>{t('authDemoActivity')}</span>
             </div>
           </div>
         </div>

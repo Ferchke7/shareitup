@@ -1,32 +1,31 @@
 import React, { useEffect, useState } from 'react'
 import { Folder, FileText, Plus, Download, History, Pencil, Trash2, Search, Terminal, Lock, Sparkles } from 'lucide-react'
 import { api, Note, NoteCategory } from '../lib/api'
-import { useI18n } from '../i18n'
+import { Locale, useI18n } from '../i18n'
 import { Avatar, Badge, Kbd, Modal } from '../components/UI'
 import { OutlineEditor } from '../components/OutlineEditor'
 
 const CATEGORY_COLORS = ['#8b5cf6', '#38bdf8', '#34d399', '#fbbf24', '#f87171', '#6366f1', '#ec4899', '#64748b']
 
-const DOC_TEMPLATES = {
-  bash: {
-    title: 'Bash & Recon',
-    desc: 'Commands, flags & findings',
-    label: 'Шпаргалка Bash / Команды (Pentest & Dev)',
-    md: `## Цель / Target\n\nКороткое описание задачи, хоста или инструмента.\n\n## Команды / Recon & Setup\n\n\`\`\`bash\n# Пример: быстрый скан портов\nnmap -sC -sV -oN scan.txt 10.10.10.10\n\`\`\`\n\n\`\`\`bash\n# Пример: перебор директорий\nffuf -u http://target/FUZZ -w /usr/share/wordlists/dirb/common.txt\n\`\`\`\n\n## Находки и выводы\n\n- [ ] Что сработало и почему\n- [ ] Что проверить дальше\n`,
+type TemplateKey = 'blank' | 'study' | 'bash'
+
+const TEMPLATE_MARKDOWN: Record<Locale, Record<TemplateKey, string>> = {
+  ko: {
+    blank: `## 개요\n\n핵심 내용을 작성하고 [[다른 문서 제목]] 형식으로 관련 문서를 연결해 보세요.\n\n- [ ] 핵심 정리 1\n- [ ] 핵심 정리 2\n`,
+    study: `## 핵심 개념 요약\n\n이 주제의 핵심 원리를 한두 문장으로 정리합니다.\n\n## 예제 및 실습 코드\n\n\`\`\`go\n// 예제 코드 또는 실험 기록\n\`\`\`\n\n## 토의할 질문\n\n- [ ] 팀 미팅에서 함께 확인할 사항\n`,
+    bash: `## 작업 목적\n\n환경 구성 또는 실행할 명령어의 목적을 적습니다.\n\n## 실행 명령어\n\n\`\`\`bash\n# 서버 상태 확인 및 빌드\ngo test ./...\n\`\`\`\n\n## 결과 및 메모\n\n- [ ] 확인된 동작 정리\n`,
   },
-  blank: {
-    title: 'Standard Note',
-    desc: 'Clean prose + [[wikilinks]]',
-    label: 'Стандартная заметка / Standard note',
-    md: `## Обзор / Overview\n\nЗаписывайте сюда ключевые идеи и связывайте документы через [[Название документа]].\n\n- [ ] Ключевой пункт 1\n- [ ] Ключевой пункт 2\n`,
+  en: {
+    blank: `## Overview\n\nWrite key ideas here and connect related notes with [[Note Title]].\n\n- [ ] Key point 1\n- [ ] Key point 2\n`,
+    study: `## Key Concept\n\nSummarize the core idea in 1–2 clear sentences.\n\n## Examples & Code\n\n\`\`\`go\n// Example snippet or notes\n\`\`\`\n\n## Questions for the Team\n\n- [ ] Discuss during next sync\n`,
+    bash: `## Goal\n\nShort summary of the setup, service, or experiment.\n\n## Commands\n\n\`\`\`bash\n# Run tests & verify build\ngo test ./...\n\`\`\`\n\n## Findings\n\n- [ ] What worked and next steps\n`,
   },
-  study: {
-    title: 'Study Summary',
-    desc: 'Key idea, code & team Q&A',
-    label: 'Конспект по теме / Study summary',
-    md: `## Главная идея\n\n1–2 предложения своими словами.\n\n## Примеры и практика\n\n\`\`\`bash\n# Команда или фрагмент кода\n\`\`\`\n\n## Вопросы команде\n\n- [ ] Разобрать на созвоне\n`,
+  ru: {
+    blank: `## Обзор\n\nЗаписывайте ключевые идеи и связывайте заметки через [[Название заметки]].\n\n- [ ] Ключевой пункт 1\n- [ ] Ключевой пункт 2\n`,
+    study: `## Главная идея\n\nСформулируйте суть темы в 1–2 предложениях.\n\n## Примеры и код\n\n\`\`\`go\n// Пример кода или заметки\n\`\`\`\n\n## Вопросы команде\n\n- [ ] Обсудить на встрече\n`,
+    bash: `## Цель\n\nКороткое описание задачи, окружения или сервиса.\n\n## Команды\n\n\`\`\`bash\n# Проверка сборки и тестов\ngo test ./...\n\`\`\`\n\n## Выводы\n\n- [ ] Что проверено и что дальше\n`,
   },
-} as const
+}
 
 export function LibraryAndEditorPage({
   teamId,
@@ -52,7 +51,7 @@ export function LibraryAndEditorPage({
   const [showNew, setShowNew] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [newCol, setNewCol] = useState('')
-  const [newTemplate, setNewTemplate] = useState<keyof typeof DOC_TEMPLATES>('bash')
+  const [newTemplate, setNewTemplate] = useState<TemplateKey>('blank')
 
   // Create / Edit Category modal
   const [catModal, setCatModal] = useState<{ mode: 'create' | 'edit'; cat?: NoteCategory } | null>(null)
@@ -88,14 +87,14 @@ export function LibraryAndEditorPage({
 
   const createNote = async (e: React.FormEvent) => {
     e.preventDefault()
-    const col = newCol || categories[0]?.name || 'Engineering'
+    const col = newCol || categories[0]?.name || 'General'
     const n = await api.createNote({
       team_id: teamId,
       title: newTitle,
       collection: col,
-      markdown: DOC_TEMPLATES[newTemplate].md,
+      markdown: TEMPLATE_MARKDOWN[locale][newTemplate],
       visibility: col === 'My drafts' ? 'private' : 'team',
-      commit_message: 'Created document',
+      commit_message: 'Initial version',
     })
     setNewTitle('')
     setShowNew(false)
@@ -151,7 +150,7 @@ export function LibraryAndEditorPage({
 
   const handleDeleteCategory = async (cat: NoteCategory, e: React.MouseEvent) => {
     e.stopPropagation()
-    if (!window.confirm(`Удалить категорию «${cat.name}»? Документы внутри останутся в «Все документы».`)) return
+    if (!window.confirm(t('confirmDeleteCategory'))) return
     await api.deleteCategory(cat.id)
     if (collection === cat.name) setCollection('')
     await load()
@@ -317,12 +316,12 @@ export function LibraryAndEditorPage({
           eyebrow={
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
               <Folder size={13} className="text-[var(--accent-text)]" />
-              <span>Vault</span>
+              <span>{t('knowledgeBase')}</span>
               <span className="text-[var(--text-tertiary)]">›</span>
-              <span className="text-[var(--text-primary)]">{newCol || categories[0]?.name || 'Engineering'}</span>
+              <span className="text-[var(--text-primary)]">{newCol || categories[0]?.name || t('generalFolder')}</span>
             </span>
           }
-          badge={<Badge tone="success">Live Yjs</Badge>}
+          badge={<Badge tone="success">{t('liveSync')}</Badge>}
           onClose={() => setShowNew(false)}
         >
           <form onSubmit={createNote} className="flex flex-col">
@@ -332,23 +331,22 @@ export function LibraryAndEditorPage({
                 autoFocus
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Untitled note… e.g. Nmap & Recon Cheatsheet"
+                placeholder={t('untitled')}
                 className="w-full ui-composer-title text-[var(--text-primary)]"
               />
 
               {/* Starter Blueprint Cards */}
               <div className="space-y-2">
-                <div className="ui-section-label">Starter Blueprint</div>
+                <div className="ui-section-label">{t('starterBlueprint')}</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {(
                     [
-                      ['bash', Terminal],
-                      ['blank', FileText],
-                      ['study', Sparkles],
-                    ] as [keyof typeof DOC_TEMPLATES, React.ComponentType<{ size?: number; className?: string }>][]
-                  ).map(([k, Icon]) => {
+                      ['blank', FileText, t('tplBlankTitle'), t('tplBlankDesc')],
+                      ['study', Sparkles, t('tplStudyTitle'), t('tplStudyDesc')],
+                      ['bash', Terminal, t('tplBashTitle'), t('tplBashDesc')],
+                    ] as [TemplateKey, React.ComponentType<{ size?: number; className?: string }>, string, string][]
+                  ).map(([k, Icon, tplTitle, tplDesc]) => {
                     const active = newTemplate === k
-                    const tpl = DOC_TEMPLATES[k]
                     return (
                       <button
                         key={k}
@@ -362,9 +360,9 @@ export function LibraryAndEditorPage({
                       >
                         <div className={`flex items-center gap-1.5 text-xs font-semibold ${active ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>
                           <Icon size={13} />
-                          <span>{tpl.title}</span>
+                          <span>{tplTitle}</span>
                         </div>
-                        <div className="text-[11px] text-[var(--text-tertiary)] mt-1 leading-snug">{tpl.desc}</div>
+                        <div className="text-[11px] text-[var(--text-tertiary)] mt-1 leading-snug">{tplDesc}</div>
                       </button>
                     )
                   })}
@@ -374,7 +372,7 @@ export function LibraryAndEditorPage({
               {/* Instant Markdown Skeleton Preview */}
               <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-app)] px-3.5 py-2.5">
                 <pre className="text-[11.5px] leading-relaxed font-mono text-[var(--text-secondary)] whitespace-pre-wrap line-clamp-5 m-0">
-                  {DOC_TEMPLATES[newTemplate].md.trim()}
+                  {TEMPLATE_MARKDOWN[locale][newTemplate].trim()}
                 </pre>
               </div>
             </div>
@@ -382,18 +380,20 @@ export function LibraryAndEditorPage({
             {/* Flush Obsidian Footer Bar */}
             <div className="px-5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2 min-w-0">
-                <select
-                  value={newCol}
-                  onChange={(e) => setNewCol(e.target.value)}
-                  className="h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <Badge tone="neutral">{newCol === 'My drafts' ? 'Private' : 'Team'}</Badge>
+                {categories.length > 0 && (
+                  <select
+                    value={newCol}
+                    onChange={(e) => setNewCol(e.target.value)}
+                    className="h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <Badge tone="neutral">{newCol === 'My drafts' ? t('visPrivate') : t('visTeam')}</Badge>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -403,7 +403,7 @@ export function LibraryAndEditorPage({
                 >
                   {t('cancel')}
                 </button>
-                <button className="h-8 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                <button className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5">
                   <span>{t('create')}</span>
                   <Kbd className="!bg-white/15 !border-white/25 !text-white/90 !py-0.5">↵</Kbd>
                 </button>
@@ -420,7 +420,7 @@ export function LibraryAndEditorPage({
           eyebrow={
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
               <Folder size={13} style={{ color: catColor }} />
-              <span>{catModal.mode === 'edit' ? 'Редактировать категорию' : t('newCategory')}</span>
+              <span>{catModal.mode === 'edit' ? t('editCategory') : t('newCategory')}</span>
             </span>
           }
           onClose={() => setCatModal(null)}
@@ -433,17 +433,17 @@ export function LibraryAndEditorPage({
                 autoFocus
                 value={catName}
                 onChange={(e) => setCatName(e.target.value)}
-                placeholder="Pentest & Red Team…"
+                placeholder={t('folderNamePlaceholder')}
                 className="w-full ui-composer-title text-[var(--text-primary)]"
               />
               <input
                 value={catDesc}
                 onChange={(e) => setCatDesc(e.target.value)}
-                placeholder="Команды, чеклисты, конспекты по сетям и CTF (необязательно)"
+                placeholder={t('categoryDescPlaceholder')}
                 className="w-full h-9 px-3 text-xs"
               />
               <div className="space-y-2">
-                <div className="ui-section-label">Цвет папки</div>
+                <div className="ui-section-label">{t('folderColor')}</div>
                 <div className="flex items-center gap-2.5 flex-wrap">
                   {CATEGORY_COLORS.map((hex) => (
                     <button
