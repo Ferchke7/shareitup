@@ -117,6 +117,17 @@ type TrackPatch struct {
 	Status       *string       `json:"status,omitempty"`
 }
 
+type ImportChapterInput struct {
+	GroupName      string       `json:"group_name"`
+	Title          string       `json:"title"`
+	Description    string       `json:"description,omitempty"`
+	UnitSize       float64      `json:"unit_size"`
+	NormHours      float64      `json:"norm_hours"`
+	Priority       int          `json:"priority"`
+	SequentialPrev bool         `json:"sequential_prev"`
+	StudyBundle    []BundleStep `json:"study_bundle,omitempty"`
+}
+
 type Item struct {
 	ID           string         `json:"id"`
 	TrackID      string         `json:"track_id"`

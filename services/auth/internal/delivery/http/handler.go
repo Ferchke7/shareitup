@@ -75,6 +75,7 @@ func (h *Handler) Routes() http.Handler {
 }
 
 func (h *Handler) setCookie(w http.ResponseWriter, raw string) {
+	w.Header().Set("X-Session-Token", raw)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    raw,
@@ -90,7 +91,12 @@ func (h *Handler) readToken(r *http.Request) string {
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
 		return c.Value
 	}
-	return r.Header.Get("X-Session-Token")
+	if authz := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authz), "bearer ") {
+		if tok := strings.TrimSpace(authz[7:]); tok != "" {
+			return tok
+		}
+	}
+	return strings.TrimSpace(r.Header.Get("X-Session-Token"))
 }
 
 func (h *Handler) currentUser(r *http.Request) (*domain.User, error) {

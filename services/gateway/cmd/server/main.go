@@ -115,29 +115,47 @@ func main() {
 	httpClient := &http.Client{Timeout: 5 * time.Second, Transport: sharedTransport}
 	sessCache := newSessionCache()
 
+	extractCredential := func(r *http.Request) string {
+		if authz := strings.TrimSpace(r.Header.Get("Authorization")); authz != "" {
+			return "auth:" + authz
+		}
+		if xtok := strings.TrimSpace(r.Header.Get("X-Session-Token")); xtok != "" {
+			return "xtok:" + xtok
+		}
+		return r.Header.Get("Cookie")
+	}
+
 	// Evict gateway session cache immediately whenever auth state/profile/avatar mutates
 	authWithCacheInvalidation := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			sessCache.invalidate(r.Header.Get("Cookie"))
+			sessCache.invalidate(extractCredential(r))
 		}
 		authProxy.ServeHTTP(w, r)
 	})
 
 	verifyAndForward := func(target http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			cookie := r.Header.Get("Cookie")
-			if cookie == "" {
+			cred := extractCredential(r)
+			if cred == "" {
 				httpx.Error(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
-			u, hit := sessCache.get(cookie)
+			u, hit := sessCache.get(cred)
 			if !hit {
 				req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, authURL+"/internal/verify", nil)
 				if err != nil {
 					httpx.Error(w, http.StatusInternalServerError, "gateway error")
 					return
 				}
-				req.Header.Set("Cookie", cookie)
+				if c := r.Header.Get("Cookie"); c != "" {
+					req.Header.Set("Cookie", c)
+				}
+				if authz := r.Header.Get("Authorization"); authz != "" {
+					req.Header.Set("Authorization", authz)
+				}
+				if xtok := r.Header.Get("X-Session-Token"); xtok != "" {
+					req.Header.Set("X-Session-Token", xtok)
+				}
 				resp, err := httpClient.Do(req)
 				if err != nil || resp.StatusCode != http.StatusOK {
 					if resp != nil {
@@ -153,7 +171,7 @@ func main() {
 					return
 				}
 				// Cache verified session for 20s -> cuts 95%+ of internal auth DB roundtrips
-				sessCache.set(cookie, u, 20*time.Second)
+				sessCache.set(cred, u, 20*time.Second)
 			}
 			r.Header.Set("X-Internal-Secret", secret)
 			r.Header.Set("X-User-ID", u.ID)

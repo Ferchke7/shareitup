@@ -190,12 +190,39 @@ export interface TrackInvite {
   created_at: string
 }
 
+export interface PlanTemplateChapter {
+  group_name: string
+  title: string
+  description?: string
+  unit_size: number
+  norm_hours: number
+  priority: number
+  sequential_prev: boolean
+}
+
+export interface PlanTemplate {
+  id: string
+  category: 'book' | 'course' | 'exam' | 'goal' | string
+  title: string
+  author_or_meta: string
+  description: string
+  planning_unit: 'pages' | 'lectures' | 'problems' | 'hours' | string
+  total_units: number
+  total_hours: number
+  suggested_days: number
+  chapters: PlanTemplateChapter[]
+}
+
 export interface ScheduleResult {
   track_id: string
+  planning_unit?: string
   today: string
   due_date: string
   projected_finish: string
   weekly_hours: number
+  required_weekly_hours?: number
+  total_units?: number
+  completed_units?: number
   today_available: number
   remaining_hours: number
   load_percent: number
@@ -228,8 +255,13 @@ export interface ScheduleResult {
   todays_focus: {
     item_id: string
     title: string
+    group_name?: string
     from_percent: number
     target_percent: number
+    from_unit?: number
+    target_unit?: number
+    unit_size?: number
+    unit_name?: string
     hours_today: number
     is_critical: boolean
   }[]
@@ -453,6 +485,8 @@ export const api = {
     req<TrackEvent[]>(`/api/v1/tracks/${trackId}/events${category ? `?category=${encodeURIComponent(category)}` : ''}`),
   createItem: (trackId: string, payload: Record<string, unknown>) =>
     req<TrackItem>(`/api/v1/tracks/${trackId}/items`, { method: 'POST', body: JSON.stringify(payload) }),
+  importBlueprint: (trackId: string, chapters: PlanTemplateChapter[]) =>
+    req<TrackItem[]>(`/api/v1/tracks/${trackId}/import`, { method: 'POST', body: JSON.stringify({ chapters }) }),
   patchItem: (trackId: string, itemId: string, payload: Record<string, unknown>) =>
     req(`/api/v1/tracks/${trackId}/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteItem: (trackId: string, itemId: string) =>
@@ -476,6 +510,7 @@ export const api = {
   markAllNotificationsRead: () => req('/api/v1/notifications/read-all', { method: 'POST' }),
 
   schedule: (trackId: string) => req<ScheduleResult>(`/api/v1/aps/tracks/${trackId}/schedule`),
+  templates: () => req<PlanTemplate[]>('/api/v1/aps/templates'),
   calendar: () => req<CalendarSettings>('/api/v1/aps/calendar'),
   saveCalendar: (cal: CalendarSettings) => req<CalendarSettings>('/api/v1/aps/calendar', { method: 'PUT', body: JSON.stringify(cal) }),
   profile: () => req<PlanningProfile>('/api/v1/aps/profile'),

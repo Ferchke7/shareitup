@@ -51,6 +51,7 @@ func (h *Handler) Routes() http.Handler {
 		r.Patch("/tracks/{trackId}", h.updateTrack)
 		r.Get("/tracks/{trackId}/events", h.listTrackEvents)
 		r.Post("/tracks/{trackId}/items", h.createItem)
+		r.Post("/tracks/{trackId}/import", h.importBlueprint)
 		r.Patch("/tracks/{trackId}/items/{itemId}", h.updateItem)
 		r.Delete("/tracks/{trackId}/items/{itemId}", h.deleteItem)
 		r.Post("/tracks/{trackId}/items/{itemId}/progress", h.updateProgress)
@@ -166,6 +167,23 @@ func (h *Handler) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, it)
+}
+
+func (h *Handler) importBlueprint(w http.ResponseWriter, r *http.Request) {
+	a, _ := authctx.FromContext(r.Context())
+	var req struct {
+		Chapters []domain.ImportChapterInput `json:"chapters"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	created, err := h.uc.ImportBlueprintItems(r.Context(), chi.URLParam(r, "trackId"), a.UserID, a.Name, req.Chapters)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, created)
 }
 
 func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {

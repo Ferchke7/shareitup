@@ -14,6 +14,7 @@ func TestComputeSchedule_CriticalPathAndOverload(t *testing.T) {
 	var snap TrackSnapshotInput
 	snap.Track.ID = "t1"
 	snap.Track.Title = "Go Concurrency"
+	snap.Track.PlanningUnit = "pages"
 	snap.Track.DueDate = "2026-12-03" // 7 days (~11.9 eff hours)
 	snap.Track.CreatedAt = now.AddDate(0, 0, -5)
 	snap.Participants = []ParticipantInput{
@@ -22,9 +23,9 @@ func TestComputeSchedule_CriticalPathAndOverload(t *testing.T) {
 		{UserID: "u3", UserName: "Dilnoza", Role: "participant", Overall: 10},
 	}
 	snap.Items = []TrackItemInput{
-		{ID: "i1", Title: "Channels", NormHours: 6, MyPercent: 0, Priority: 1, TeamPercents: map[string]int{"u1": 0, "u2": 100, "u3": 10}},
-		{ID: "i2", Title: "Select", NormHours: 8, MyPercent: 0, Priority: 1, DependsOn: []string{"i1"}, TeamPercents: map[string]int{"u1": 0, "u2": 80, "u3": 10}},
-		{ID: "i3", Title: "Optional reading", NormHours: 4, MyPercent: 0, Priority: 3, TeamPercents: map[string]int{"u1": 0, "u2": 90, "u3": 10}},
+		{ID: "i1", Title: "Channels", UnitSize: 60, NormHours: 6, MyPercent: 0, Priority: 1, TeamPercents: map[string]int{"u1": 0, "u2": 100, "u3": 10}},
+		{ID: "i2", Title: "Select", UnitSize: 80, NormHours: 8, MyPercent: 0, Priority: 1, DependsOn: []string{"i1"}, TeamPercents: map[string]int{"u1": 0, "u2": 80, "u3": 10}},
+		{ID: "i3", Title: "Optional reading", UnitSize: 40, NormHours: 4, MyPercent: 0, Priority: 3, TeamPercents: map[string]int{"u1": 0, "u2": 90, "u3": 10}},
 	}
 
 	res := ComputeSchedule(snap, cal, now)
@@ -51,6 +52,12 @@ func TestComputeSchedule_CriticalPathAndOverload(t *testing.T) {
 	}
 	if len(res.TodaysFocus) == 0 {
 		t.Fatalf("expected today's focus items")
+	}
+	if res.TodaysFocus[0].TargetUnit <= 0 || res.TotalUnits != 180 {
+		t.Fatalf("expected concrete unit slicing in focus & total_units=180, got focus=%+v total=%v", res.TodaysFocus[0], res.TotalUnits)
+	}
+	if len(BuiltinTemplates()) < 5 {
+		t.Fatalf("expected builtin book/goal templates")
 	}
 	if len(res.PaceBoard) != 3 {
 		t.Fatalf("expected 3 pace board entries, got %d", len(res.PaceBoard))

@@ -387,6 +387,91 @@ func (uc *TrackUsecase) CreateItem(ctx context.Context, trackID, actorID, groupN
 	return it, nil
 }
 
+// ImportBlueprintItems creates a batch of book chapters, lectures, or goal milestones
+// with optional automatic sequential predecessor chaining (chapter N depends on chapter N-1).
+func (uc *TrackUsecase) ImportBlueprintItems(ctx context.Context, trackID, actorID, actorName string, chapters []domain.ImportChapterInput) ([]domain.Item, error) {
+	role, err := uc.repo.GetParticipantRole(ctx, trackID, actorID)
+	if err != nil {
+		return nil, err
+	}
+	if !domain.CanEditTrackRole(role) {
+		return nil, domain.ErrForbidden
+	}
+	if len(chapters) == 0 || len(chapters) > 120 {
+		return nil, domain.ErrInvalidInput
+	}
+	created := make([]domain.Item, 0, len(chapters))
+	prevID := ""
+	for _, ch := range chapters {
+		title := strings.TrimSpace(ch.Title)
+		if title == "" {
+			continue
+		}
+		group := strings.TrimSpace(ch.GroupName)
+		if group == "" {
+			group = "Chapters"
+		}
+		nh := ch.NormHours
+		if nh <= 0 {
+			nh = 2.0
+		}
+		us := ch.UnitSize
+		if us <= 0 {
+			us = nh
+		}
+		prio := ch.Priority
+		if prio <= 0 || prio > 3 {
+			prio = 2
+		}
+		var deps []string
+		if ch.SequentialPrev && prevID != "" {
+			deps = []string{prevID}
+		}
+		bundle := ch.StudyBundle
+		if len(bundle) == 0 {
+			bundle = []domain.BundleStep{
+				{Label: "Read / study material", Weight: 50},
+				{Label: "Practice / notes", Weight: 50},
+			}
+		}
+		it := &domain.Item{
+			ID:           uuid.NewString(),
+			TrackID:      trackID,
+			GroupName:    group,
+			Title:        title,
+			Description:  strings.TrimSpace(ch.Description),
+			ItemMode:     domain.ItemModeSharedProgress,
+			UnitSize:     us,
+			NormHours:    nh,
+			Priority:     prio,
+			TaskStatus:   "todo",
+			AddedByName:  actorName,
+			DependsOn:    deps,
+			StudyBundle:  bundle,
+			TeamPercents: map[string]int{},
+			CreatedAt:    time.Now().UTC(),
+		}
+		if err := uc.repo.CreateItem(ctx, it); err != nil {
+			return nil, err
+		}
+		created = append(created, *it)
+		prevID = it.ID
+	}
+	if len(created) > 0 {
+		_ = uc.repo.RecordTrackEvent(ctx, &domain.TrackEvent{
+			TrackID:     trackID,
+			ActorID:     actorID,
+			ActorName:   actorName,
+			Category:    "plan",
+			Action:      "plan_updated",
+			TargetID:    trackID,
+			TargetTitle: fmt.Sprintf("%d items", len(created)),
+			Details:     fmt.Sprintf("imported %d blueprint chapters/milestones", len(created)),
+		})
+	}
+	return created, nil
+}
+
 func (uc *TrackUsecase) UpdateItem(ctx context.Context, trackID, itemID, actorID, actorName string, patch domain.ItemPatch) error {
 	role, err := uc.repo.GetParticipantRole(ctx, trackID, actorID)
 	if err != nil {

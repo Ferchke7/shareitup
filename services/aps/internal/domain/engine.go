@@ -64,15 +64,27 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 	}
 	order := topoSort(snap.Items)
 
-	// Duration in effective calendar days for CPM
+	// Duration in effective calendar days for CPM + unit totals
 	durDays := map[string]float64{}
 	remHours := map[string]float64{}
 	totalRemHours := 0.0
+	totalUnits := 0.0
+	completedUnits := 0.0
+	planUnit := snap.Track.PlanningUnit
+	if planUnit == "" {
+		planUnit = "hours"
+	}
 	for _, it := range order {
 		nh := it.NormHours
 		if nh <= 0 {
 			nh = 2.0
 		}
+		us := it.UnitSize
+		if us <= 0 {
+			us = nh
+		}
+		totalUnits += us
+		completedUnits += us * float64(it.MyPercent) / 100.0
 		rem := nh * float64(100-it.MyPercent) / 100.0 / pace
 		remHours[it.ID] = round1(rem)
 		totalRemHours += rem
@@ -336,6 +348,10 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		if nh <= 0 {
 			nh = 2.0
 		}
+		us := si.UnitSize
+		if us <= 0 {
+			us = nh
+		}
 		deltaPct := int(math.Round((alloc * pace / nh) * 100))
 		targetPct := si.MyPercent + deltaPct
 		if targetPct > 100 {
@@ -344,11 +360,18 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		if targetPct <= si.MyPercent {
 			targetPct = min(100, si.MyPercent+15)
 		}
+		fromU := round1(us * float64(si.MyPercent) / 100.0)
+		targetU := round1(us * float64(targetPct) / 100.0)
 		todaysFocus = append(todaysFocus, FocusItem{
 			ItemID:        si.ItemID,
 			Title:         si.Title,
+			GroupName:     si.GroupName,
 			FromPercent:   si.MyPercent,
 			TargetPercent: targetPct,
+			FromUnit:      fromU,
+			TargetUnit:    targetU,
+			UnitSize:      round1(us),
+			UnitName:      planUnit,
 			HoursToday:    round1(alloc),
 			IsCritical:    si.IsCritical,
 		})
@@ -429,25 +452,35 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		}
 	}
 
+	weeksUntilDue := math.Max(1.0/7.0, horizonDays/7.0)
+	reqWeekly := 0.0
+	if totalRemHours > 0 {
+		reqWeekly = round1((totalRemHours / weeksUntilDue) / effectiveRatio)
+	}
+
 	return ScheduleResult{
-		TrackID:         snap.Track.ID,
-		Today:           today.Format("2006-01-02"),
-		DueDate:         due.Format("2006-01-02"),
-		ProjectedFinish: projectedFinish.Format("2006-01-02"),
-		WeeklyHours:     round1(weeklyTotal),
-		TodayAvailable:  round1(todayCap),
-		RemainingHours:  round1(totalRemHours),
-		LoadPercent:     loadPct,
-		DeficitHours:    deficit,
-		IsOverloaded:    isOverloaded,
-		PaceFactor:      pace,
-		WIPLimit:        wip,
-		SafetyBufferPct: bufPct,
-		QuickFixes:      quickFixes,
-		Items:           schedItems,
-		TodaysFocus:     todaysFocus,
-		PaceBoard:       paceBoard,
-		Bottleneck:      bottleneck,
+		TrackID:             snap.Track.ID,
+		PlanningUnit:        planUnit,
+		Today:               today.Format("2006-01-02"),
+		DueDate:             due.Format("2006-01-02"),
+		ProjectedFinish:     projectedFinish.Format("2006-01-02"),
+		WeeklyHours:         round1(weeklyTotal),
+		RequiredWeeklyHours: reqWeekly,
+		TotalUnits:          round1(totalUnits),
+		CompletedUnits:      round1(completedUnits),
+		TodayAvailable:      round1(todayCap),
+		RemainingHours:      round1(totalRemHours),
+		LoadPercent:         loadPct,
+		DeficitHours:        deficit,
+		IsOverloaded:        isOverloaded,
+		PaceFactor:          pace,
+		WIPLimit:            wip,
+		SafetyBufferPct:     bufPct,
+		QuickFixes:          quickFixes,
+		Items:               schedItems,
+		TodaysFocus:         todaysFocus,
+		PaceBoard:           paceBoard,
+		Bottleneck:          bottleneck,
 	}
 }
 

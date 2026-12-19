@@ -23,7 +23,7 @@ import {
   ChevronRight,
   Terminal,
 } from 'lucide-react'
-import { api, AppNotification, Note, NoteCategory, ProgressChange, Team, Track, TrackInvite, User } from './lib/api'
+import { api, AppNotification, Note, NoteCategory, PlanTemplate, ProgressChange, Team, Track, TrackInvite, User } from './lib/api'
 import { Locale, useI18n } from './i18n'
 import { Avatar, Badge, Kbd, LangSwitcher, Modal, ProgressBar, ProgressRing } from './components/UI'
 import { LiveToastStack, NotificationBell, playNotificationChime } from './components/NotificationCenter'
@@ -181,13 +181,21 @@ export default function App() {
     setSearchError('')
   }, [teamId])
 
-  // New track form
+  // New track form + 1-click book/goal blueprint templates
   const [trTitle, setTrTitle] = useState('')
   const [trDesc, setTrDesc] = useState('')
   const [trKind, setTrKind] = useState<'together' | 'individual' | 'tasks'>('together')
   const [trUnit, setTrUnit] = useState<'hours' | 'pages' | 'lectures' | 'problems'>('pages')
   const [trDue, setTrDue] = useState('')
+  const [trTemplates, setTrTemplates] = useState<PlanTemplate[]>([])
+  const [selectedTplId, setSelectedTplId] = useState('')
   const [teamName, setTeamName] = useState('')
+
+  useEffect(() => {
+    if (showNewTrack && trTemplates.length === 0) {
+      api.templates().then((list) => setTrTemplates(list || [])).catch(() => {})
+    }
+  }, [showNewTrack])
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
@@ -476,6 +484,7 @@ export default function App() {
 
   const createTrack = async (e: React.FormEvent) => {
     e.preventDefault()
+    const tpl = trTemplates.find((x) => x.id === selectedTplId)
     const tr = await api.createTrack({
       team_id: teamId,
       title: trTitle,
@@ -484,9 +493,13 @@ export default function App() {
       planning_unit: trUnit,
       due_date: trDue,
     })
+    if (tpl && tpl.chapters.length > 0) {
+      await api.importBlueprint(tr.id, tpl.chapters).catch(() => {})
+    }
     setTrTitle('')
     setTrDesc('')
     setTrDue('')
+    setSelectedTplId('')
     setShowNewTrack(false)
     await loadWorkspace(teamId)
     openTrack(tr.id)
@@ -1085,12 +1098,22 @@ export default function App() {
                       {tracks.length} {t('tracks')} · {pendingInvites.length} {t('invitations')}
                     </p>
                   </div>
-                  <button
-                    onClick={() => setShowNewTrack(true)}
-                    className="h-9 px-4 rounded-xl ui-btn-primary text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <Plus size={14} /> {t('newTrack')}
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <a
+                      href="https://github.com/Ferchke7/ShareItUp-Native/releases"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="h-9 px-3.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
+                    >
+                      <Terminal size={13} className="text-[var(--accent-text)]" /> {t('nativeAppsBtn')}
+                    </a>
+                    <button
+                      onClick={() => setShowNewTrack(true)}
+                      className="h-9 px-4 rounded-xl ui-btn-primary text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Plus size={14} /> {t('newTrack')}
+                    </button>
+                  </div>
                 </div>
 
                 {pendingInvites.length > 0 && (
@@ -1327,7 +1350,57 @@ export default function App() {
           onClose={() => setShowNewTrack(false)}
         >
           <form onSubmit={createTrack} className="flex flex-col">
-            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4">
+            <div className="px-5 sm:px-6 pt-5 pb-4 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* 1-Click Book / Goal Blueprint Picker */}
+              {trTemplates.length > 0 && (
+                <div className="space-y-2">
+                  <div className="ui-section-label">{t('orStartFromTemplate')}</div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTplId('')
+                        setTrTitle('')
+                        setTrDesc('')
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-all ${
+                        !selectedTplId
+                          ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent-text)]'
+                          : 'bg-[var(--bg-sidebar)] border-[var(--border-default)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {t('blankCustomPlan')}
+                    </button>
+                    {trTemplates.map((tpl) => {
+                      const active = selectedTplId === tpl.id
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTplId(tpl.id)
+                            setTrTitle(tpl.title)
+                            setTrDesc(tpl.description)
+                            setTrUnit((tpl.planning_unit as 'hours' | 'pages' | 'lectures' | 'problems') || 'pages')
+                            const d = new Date()
+                            d.setDate(d.getDate() + (tpl.suggested_days || 21))
+                            setTrDue(d.toISOString().slice(0, 10))
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-all inline-flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent-text)]'
+                              : 'bg-[var(--bg-sidebar)] border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <BookOpen size={12} />
+                          <span>{tpl.title.length > 28 ? `${tpl.title.slice(0, 27)}…` : tpl.title}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
               <input
                 required
                 autoFocus

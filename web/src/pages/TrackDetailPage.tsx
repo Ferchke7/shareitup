@@ -24,11 +24,13 @@ import {
   Shield,
   CalendarClock,
   Activity,
+  BookOpen,
 } from 'lucide-react'
 import { api, BundleStep, CalendarSettings, Note, ScheduleResult, TrackEvent, TrackItem, TrackSnapshot } from '../lib/api'
 import { Locale, useI18n } from '../i18n'
 import { Avatar, Badge, Kbd, Modal, ProgressBar, ProgressRing } from '../components/UI'
 import { OutlineEditor } from '../components/OutlineEditor'
+import { BlueprintImporterModal } from '../components/BlueprintImporterModal'
 
 type Tab = 'today' | 'items' | 'docs' | 'schedule' | 'pace' | 'participants' | 'history'
 
@@ -94,6 +96,7 @@ export function TrackDetailPage({
   const [showEditTrack, setShowEditTrack] = useState(false)
   const [showMyPlan, setShowMyPlan] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
+  const [showBlueprint, setShowBlueprint] = useState(false)
   const [showInvite, setShowInvite] = useState(false)
   const [showNewDoc, setShowNewDoc] = useState<{ itemId?: string; itemTitle?: string } | null>(null)
 
@@ -982,24 +985,22 @@ export function TrackDetailPage({
           {canEdit && (
             <>
               <button
-                onClick={openEditTrackModal}
-                title={t('editPlan')}
-                className="h-8 px-2.5 sm:px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+                onClick={() => setShowBlueprint(true)}
+                className="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)] text-[var(--accent-text)]"
               >
-                <CalendarClock size={14} className="text-[var(--accent)]" />
-                <span className="hidden md:inline">{t('editPlan')}</span>
+                <BookOpen size={14} /> <span className="hidden md:inline">{t('importBlueprintBtn')}</span>
               </button>
               <button
                 onClick={() => setShowInvite(true)}
-                className="h-8 px-2.5 sm:px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
+                className="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
               >
-                <UserPlus size={14} /> <span className="hidden sm:inline">{t('invite')}</span>
+                <UserPlus size={14} /> <span className="hidden md:inline">{t('invite')}</span>
               </button>
               <button
                 onClick={() => setShowAdd(true)}
-                className="h-8 px-2.5 sm:px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5"
+                className="h-8 px-2.5 sm:px-3 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
               >
-                <Plus size={14} /> <span className="hidden sm:inline">{t('addItem')}</span>
+                <Plus size={14} /> <span className="hidden md:inline">{t('addItem')}</span>
               </button>
             </>
           )}
@@ -1115,27 +1116,50 @@ export function TrackDetailPage({
               </div>
 
               {topFocus && topItem ? (
-                <div className="rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-6 space-y-4">
+                <div className="ui-card p-6 space-y-4">
                   <div className="flex items-center justify-between gap-2 text-[13px]">
                     <span className="text-[var(--accent-text)] font-medium">
                       {topItem.group_name || snap.track.title}
-                      {topFocus.is_critical ? ` / ${t('criticalPath')}` : ''}
+                      {topFocus.is_critical ? ` · ${t('criticalPath')}` : ''}
                     </span>
-                    <span className="text-[var(--text-secondary)]">{topFocus.hours_today}h</span>
+                    <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold">
+                      {topFocus.unit_size && topFocus.target_unit
+                        ? `${topFocus.from_unit ?? 0} → ${topFocus.target_unit} / ${topFocus.unit_size} ${unitLabel}`
+                        : `${topFocus.from_percent}% → ${topFocus.target_percent}%`}{' '}
+                      · ~{topFocus.hours_today}h
+                    </span>
                   </div>
                   <div className="space-y-1.5">
                     <h2 className="text-[22px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
                       {topFocus.title}
                     </h2>
-                    <p className="text-[14px] text-[var(--text-secondary)]">
-                      {topItem.description || `${topFocus.from_percent}% → ${topFocus.target_percent}%`}
-                    </p>
+                    {topItem.description && (
+                      <p className="text-[14px] text-[var(--text-secondary)]">
+                        {topItem.description}
+                      </p>
+                    )}
                   </div>
-                  <div className="flex items-center gap-4 pt-1 flex-wrap">
+                  <div className="flex items-center gap-2.5 pt-1 flex-wrap">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.updateProgress(trackId, topItem.id, {
+                            percent: topFocus.target_percent,
+                            actual_hours: topFocus.hours_today,
+                            comment: `APS daily slice → ${topFocus.target_percent}%`,
+                          })
+                          await load()
+                        }}
+                        className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        {t('completeSliceBtn')} ({topFocus.target_percent}%)
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openProgress(topItem)}
-                      className="h-10 px-5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold"
+                      className="h-9 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium"
                     >
                       {t('openTask')}
                     </button>
@@ -1143,10 +1167,36 @@ export function TrackDetailPage({
                       <button
                         type="button"
                         onClick={() => openNoteById(topDoc.id)}
-                        className="text-[13px] font-medium text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
+                        className="text-[13px] font-medium text-[var(--accent-text)] hover:underline inline-flex items-center gap-1 px-2"
                       >
                         {topDoc.title} ↗
                       </button>
+                    )}
+                  </div>
+                </div>
+              ) : snap.items.length === 0 ? (
+                <div className="ui-card p-6 space-y-3">
+                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                    {t('noItemsYet')}
+                  </div>
+                  <div className="flex items-center gap-2.5 pt-1 flex-wrap">
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowBlueprint(true)}
+                          className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <BookOpen size={14} /> {t('importBlueprintBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowAdd(true)}
+                          className="h-9 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium"
+                        >
+                          + {t('addItem')}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1278,9 +1328,14 @@ export function TrackDetailPage({
                 <p className="text-sm text-[var(--text-secondary)]">
                   {t('noItemsYet')}
                 </p>
-                <button onClick={() => setShowAdd(true)} className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-medium">
-                  + {t('addItem')}
-                </button>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <button onClick={() => setShowBlueprint(true)} className="h-9 px-4 rounded-lg ui-btn-primary text-white text-xs font-semibold inline-flex items-center gap-1.5">
+                    <BookOpen size={14} /> {t('importBlueprintBtn')}
+                  </button>
+                  <button onClick={() => setShowAdd(true)} className="h-9 px-4 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium">
+                    + {t('addItem')}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -2925,6 +2980,14 @@ export function TrackDetailPage({
             </div>
           </div>
         </Modal>
+      )}
+      {showBlueprint && (
+        <BlueprintImporterModal
+          trackId={trackId}
+          planningUnit={snap.track.planning_unit}
+          onClose={() => setShowBlueprint(false)}
+          onImported={() => void load()}
+        />
       )}
     </div>
   )

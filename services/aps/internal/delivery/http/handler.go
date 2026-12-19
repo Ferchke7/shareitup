@@ -43,12 +43,17 @@ func (h *Handler) Routes() http.Handler {
 	})
 	r.Route("/api/v1/aps", func(r chi.Router) {
 		r.Use(authctx.RequireGatewayAuth(h.internalSecret))
+		r.Get("/templates", h.listTemplates)
 		r.Get("/tracks/{trackId}/schedule", h.trackSchedule)
 		r.Get("/calendar", h.getCalendar)
 		r.Put("/calendar", h.saveCalendar)
 		r.Get("/profile", h.getProfile)
 	})
 	return r
+}
+
+func (h *Handler) listTemplates(w http.ResponseWriter, r *http.Request) {
+	httpx.JSON(w, http.StatusOK, domain.BuiltinTemplates())
 }
 
 func (h *Handler) fetchSnapshot(trackID, userID string) (*domain.TrackSnapshotInput, error) {

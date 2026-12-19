@@ -103,8 +103,13 @@ type ScheduledItem struct {
 type FocusItem struct {
 	ItemID        string  `json:"item_id"`
 	Title         string  `json:"title"`
+	GroupName     string  `json:"group_name,omitempty"`
 	FromPercent   int     `json:"from_percent"`
 	TargetPercent int     `json:"target_percent"`
+	FromUnit      float64 `json:"from_unit,omitempty"`
+	TargetUnit    float64 `json:"target_unit,omitempty"`
+	UnitSize      float64 `json:"unit_size,omitempty"`
+	UnitName      string  `json:"unit_name,omitempty"`
 	HoursToday    float64 `json:"hours_today"`
 	IsCritical    bool    `json:"is_critical"`
 }
@@ -135,24 +140,28 @@ type QuickFix struct {
 }
 
 type ScheduleResult struct {
-	TrackID         string           `json:"track_id"`
-	Today           string           `json:"today"`
-	DueDate         string           `json:"due_date"`
-	ProjectedFinish string           `json:"projected_finish"`
-	WeeklyHours     float64          `json:"weekly_hours"`
-	TodayAvailable  float64          `json:"today_available"`
-	RemainingHours  float64          `json:"remaining_hours"`
-	LoadPercent     int              `json:"load_percent"`
-	DeficitHours    float64          `json:"deficit_hours"`
-	IsOverloaded    bool             `json:"is_overloaded"`
-	PaceFactor      float64          `json:"pace_factor"`
-	WIPLimit        int              `json:"wip_limit"`
-	SafetyBufferPct int              `json:"safety_buffer_pct"`
-	QuickFixes      []QuickFix       `json:"quick_fixes"`
-	Items           []ScheduledItem  `json:"items"`
-	TodaysFocus     []FocusItem      `json:"todays_focus"`
-	PaceBoard       []PaceEntry      `json:"pace_board"`
-	Bottleneck      *BottleneckAlert `json:"bottleneck,omitempty"`
+	TrackID             string           `json:"track_id"`
+	PlanningUnit        string           `json:"planning_unit,omitempty"`
+	Today               string           `json:"today"`
+	DueDate             string           `json:"due_date"`
+	ProjectedFinish     string           `json:"projected_finish"`
+	WeeklyHours         float64          `json:"weekly_hours"`
+	RequiredWeeklyHours float64          `json:"required_weekly_hours"`
+	TotalUnits          float64          `json:"total_units"`
+	CompletedUnits      float64          `json:"completed_units"`
+	TodayAvailable      float64          `json:"today_available"`
+	RemainingHours      float64          `json:"remaining_hours"`
+	LoadPercent         int              `json:"load_percent"`
+	DeficitHours        float64          `json:"deficit_hours"`
+	IsOverloaded        bool             `json:"is_overloaded"`
+	PaceFactor          float64          `json:"pace_factor"`
+	WIPLimit            int              `json:"wip_limit"`
+	SafetyBufferPct     int              `json:"safety_buffer_pct"`
+	QuickFixes          []QuickFix       `json:"quick_fixes"`
+	Items               []ScheduledItem  `json:"items"`
+	TodaysFocus         []FocusItem      `json:"todays_focus"`
+	PaceBoard           []PaceEntry      `json:"pace_board"`
+	Bottleneck          *BottleneckAlert `json:"bottleneck,omitempty"`
 }
 
 type UnitSpeed struct {
