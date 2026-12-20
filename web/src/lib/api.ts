@@ -236,7 +236,11 @@ export interface ScheduleResult {
     item_id: string
     title: string
     group_name: string
+    chapter_index?: number
+    total_chapters?: number
     unit_size: number
+    book_start_unit?: number
+    book_end_unit?: number
     norm_hours: number
     priority?: number
     remaining_hours: number
@@ -251,15 +255,27 @@ export interface ScheduleResult {
     is_critical: boolean
     start_day_index: number
     end_day_index: number
+    day_slices?: {
+      date: string
+      day_index: number
+      hours: number
+      from_unit: number
+      to_unit: number
+    }[]
   }[]
   todays_focus: {
     item_id: string
     title: string
     group_name?: string
+    chapter_index?: number
+    total_chapters?: number
     from_percent: number
     target_percent: number
     from_unit?: number
     target_unit?: number
+    book_from_unit?: number
+    book_target_unit?: number
+    book_end_unit?: number
     unit_size?: number
     unit_name?: string
     hours_today: number

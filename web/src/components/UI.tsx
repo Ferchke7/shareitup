@@ -132,7 +132,7 @@ export function Modal({
   subtitle?: string
   eyebrow?: React.ReactNode
   badge?: React.ReactNode
-  size?: 'md' | 'lg'
+  size?: 'md' | 'lg' | 'xl'
   noBodyPadding?: boolean
   onClose: () => void
   children: React.ReactNode
@@ -148,7 +148,7 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const maxW = size === 'lg' ? 'sm:max-w-[600px]' : 'sm:max-w-[520px]'
+  const maxW = size === 'xl' ? 'sm:max-w-[1020px]' : size === 'lg' ? 'sm:max-w-[640px]' : 'sm:max-w-[520px]'
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center ui-overlay sm:p-4" onClick={onClose}>

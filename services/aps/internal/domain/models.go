@@ -79,39 +79,57 @@ type TrackSnapshotInput struct {
 
 // Outputs
 
+type DaySlice struct {
+	Date     string  `json:"date"`      // YYYY-MM-DD
+	DayIndex int     `json:"day_index"` // 0 = today
+	Hours    float64 `json:"hours"`
+	FromUnit float64 `json:"from_unit"`
+	ToUnit   float64 `json:"to_unit"`
+}
+
 type ScheduledItem struct {
-	ItemID        string   `json:"item_id"`
-	Title         string   `json:"title"`
-	GroupName     string   `json:"group_name"`
-	UnitSize      float64  `json:"unit_size"`
-	NormHours     float64  `json:"norm_hours"`
-	Priority      int      `json:"priority"`
-	RemainingHrs  float64  `json:"remaining_hours"`
-	MyPercent     int      `json:"my_percent"`
-	DependsOn     []string `json:"depends_on"`
-	PlannedStart  string   `json:"planned_start"` // YYYY-MM-DD
-	PlannedEnd    string   `json:"planned_end"`
-	CustomStart   string   `json:"custom_start,omitempty"`
-	CustomDue     string   `json:"custom_due,omitempty"`
-	MustStartBy   string   `json:"must_start_by"`
-	BufferDays    float64  `json:"buffer_days"`
-	IsCritical    bool     `json:"is_critical"`
-	StartDayIndex int      `json:"start_day_index"`
-	EndDayIndex   int      `json:"end_day_index"`
+	ItemID        string     `json:"item_id"`
+	Title         string     `json:"title"`
+	GroupName     string     `json:"group_name"`
+	ChapterIndex  int        `json:"chapter_index,omitempty"`
+	TotalChapters int        `json:"total_chapters,omitempty"`
+	UnitSize      float64    `json:"unit_size"`
+	BookStartUnit float64    `json:"book_start_unit,omitempty"`
+	BookEndUnit   float64    `json:"book_end_unit,omitempty"`
+	NormHours     float64    `json:"norm_hours"`
+	Priority      int        `json:"priority"`
+	RemainingHrs  float64    `json:"remaining_hours"`
+	MyPercent     int        `json:"my_percent"`
+	DependsOn     []string   `json:"depends_on"`
+	PlannedStart  string     `json:"planned_start"` // YYYY-MM-DD
+	PlannedEnd    string     `json:"planned_end"`
+	CustomStart   string     `json:"custom_start,omitempty"`
+	CustomDue     string     `json:"custom_due,omitempty"`
+	MustStartBy   string     `json:"must_start_by"`
+	BufferDays    float64    `json:"buffer_days"`
+	IsCritical    bool       `json:"is_critical"`
+	StartDayIndex int        `json:"start_day_index"`
+	EndDayIndex   int        `json:"end_day_index"`
+	DaySlices     []DaySlice `json:"day_slices,omitempty"`
 }
 
 type FocusItem struct {
-	ItemID        string  `json:"item_id"`
-	Title         string  `json:"title"`
-	GroupName     string  `json:"group_name,omitempty"`
-	FromPercent   int     `json:"from_percent"`
-	TargetPercent int     `json:"target_percent"`
-	FromUnit      float64 `json:"from_unit,omitempty"`
-	TargetUnit    float64 `json:"target_unit,omitempty"`
-	UnitSize      float64 `json:"unit_size,omitempty"`
-	UnitName      string  `json:"unit_name,omitempty"`
-	HoursToday    float64 `json:"hours_today"`
-	IsCritical    bool    `json:"is_critical"`
+	ItemID         string  `json:"item_id"`
+	Title          string  `json:"title"`
+	GroupName      string  `json:"group_name,omitempty"`
+	ChapterIndex   int     `json:"chapter_index,omitempty"`
+	TotalChapters  int     `json:"total_chapters,omitempty"`
+	FromPercent    int     `json:"from_percent"`
+	TargetPercent  int     `json:"target_percent"`
+	FromUnit       float64 `json:"from_unit,omitempty"`
+	TargetUnit     float64 `json:"target_unit,omitempty"`
+	BookFromUnit   float64 `json:"book_from_unit,omitempty"`
+	BookTargetUnit float64 `json:"book_target_unit,omitempty"`
+	BookEndUnit    float64 `json:"book_end_unit,omitempty"`
+	UnitSize       float64 `json:"unit_size,omitempty"`
+	UnitName       string  `json:"unit_name,omitempty"`
+	HoursToday     float64 `json:"hours_today"`
+	IsCritical     bool    `json:"is_critical"`
 }
 
 type PaceEntry struct {

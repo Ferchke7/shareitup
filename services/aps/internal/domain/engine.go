@@ -64,6 +64,32 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 	}
 	order := topoSort(snap.Items)
 
+	// Cumulative book offsets follow the natural chapter order (snap.Items), not BFS queue order
+	unitSizes := map[string]float64{}
+	bookStartMap := map[string]float64{}
+	bookEndMap := map[string]float64{}
+	chapterIdxMap := map[string]int{}
+	cumCursor := 0.0
+	for idx, it := range snap.Items {
+		nh := it.NormHours
+		if nh <= 0 {
+			nh = 2.0
+		}
+		us := it.UnitSize
+		if us <= 0 {
+			us = nh
+		}
+		unitSizes[it.ID] = us
+		chapterIdxMap[it.ID] = idx + 1
+		if us >= 1.0 {
+			bookStartMap[it.ID] = round1(cumCursor + 1.0)
+		} else {
+			bookStartMap[it.ID] = round1(cumCursor)
+		}
+		cumCursor += us
+		bookEndMap[it.ID] = round1(cumCursor)
+	}
+
 	// Duration in effective calendar days for CPM + unit totals
 	durDays := map[string]float64{}
 	remHours := map[string]float64{}
@@ -74,17 +100,22 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 	if planUnit == "" {
 		planUnit = "hours"
 	}
+	discreteUnits := planUnit != "hours"
 	for _, it := range order {
 		nh := it.NormHours
 		if nh <= 0 {
 			nh = 2.0
 		}
-		us := it.UnitSize
+		us := unitSizes[it.ID]
 		if us <= 0 {
 			us = nh
 		}
 		totalUnits += us
-		completedUnits += us * float64(it.MyPercent) / 100.0
+		if discreteUnits && us >= 1.0 {
+			completedUnits += math.Round(us * float64(it.MyPercent) / 100.0)
+		} else {
+			completedUnits += us * float64(it.MyPercent) / 100.0
+		}
 		rem := nh * float64(100-it.MyPercent) / 100.0 / pace
 		remHours[it.ID] = round1(rem)
 		totalRemHours += rem
@@ -175,23 +206,42 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		ls[it.ID] = finish - durDays[it.ID]
 	}
 
-	// 3. Resource Balance until due date (exact math, preserve zero calendar, no division by zero)
+	// 3. Resource Balance until due date (exclude items explicitly deferred past due date)
+	demandUntilDue := 0.0
+	undeferredActiveCount := 0
+	for _, it := range order {
+		rem := remHours[it.ID]
+		if rem <= 0 {
+			continue
+		}
+		deferredPastDue := false
+		if it.PlannedStart != "" {
+			if ps, err := time.Parse("2006-01-02", it.PlannedStart); err == nil && ps.After(due) {
+				deferredPastDue = true
+			}
+		}
+		if !deferredPastDue {
+			demandUntilDue += rem
+			undeferredActiveCount++
+		}
+	}
+
 	capUntilDue := 0.0
 	for d := today; !d.After(due); d = d.AddDate(0, 0, 1) {
 		capUntilDue += availOn(d)
 	}
 	effCap := capUntilDue * effectiveRatio
 	var loadRatio float64
-	if totalRemHours <= 0 {
+	if demandUntilDue <= 0 {
 		loadRatio = 0
 	} else if effCap <= 0 {
 		loadRatio = 9.99
 	} else {
-		loadRatio = totalRemHours / effCap
+		loadRatio = demandUntilDue / effCap
 	}
 	loadPct := int(math.Round(loadRatio * 100))
-	deficit := math.Max(0, round1(totalRemHours-effCap))
-	isOverloaded := totalRemHours > 0 && (effCap <= 0 || loadRatio > 1.0)
+	deficit := math.Max(0, round1(demandUntilDue-effCap))
+	isOverloaded := demandUntilDue > 0 && (effCap <= 0 || loadRatio > 1.0)
 
 	// 4. RCPSP Serial Calendar Packing (priority: min LS, then Priority, then order)
 	schedItems := make([]ScheduledItem, 0, len(order))
@@ -246,14 +296,26 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		}
 
 		rem := remHours[it.ID]
+		us := unitSizes[it.ID]
+		bEnd := bookEndMap[it.ID]
+		bOffset := bEnd - us
+		doneU := us * float64(it.MyPercent) / 100.0
+		if discreteUnits && us >= 1.0 {
+			doneU = math.Round(doneU)
+		}
+		remU := math.Max(0, us-doneU)
 		startDay := minStartDay
 		endDay := minStartDay
+		var slices []DaySlice
 		if rem > 0 {
 			cur := minStartDay
 			placedStart := false
 			left := rem
+			allocSoFarHrs := 0.0
+			cursorU := bOffset + doneU
 			for guard := 0; guard < 365 && left > 0.01; guard++ {
-				capDay := availOn(today.AddDate(0, 0, cur)) * effectiveRatio
+				dayDate := today.AddDate(0, 0, cur)
+				capDay := availOn(dayDate) * effectiveRatio
 				free := capDay - dayUsed[cur]
 				if free > 0.05 {
 					if !placedStart {
@@ -261,6 +323,25 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 						placedStart = true
 					}
 					take := math.Min(left, free)
+					allocSoFarHrs += take
+					nextUnits := remU * (allocSoFarHrs / rem)
+					var sliceFrom, sliceTo float64
+					if discreteUnits && us >= 1.0 {
+						sliceFrom = math.Min(bEnd, math.Max(bookStartMap[it.ID], math.Round(cursorU)+1.0))
+						sliceTo = math.Min(bEnd, math.Max(sliceFrom, math.Round(bOffset+doneU+nextUnits)))
+						cursorU = sliceTo
+					} else {
+						sliceFrom = round1(math.Min(bEnd, cursorU))
+						sliceTo = round1(math.Min(bEnd, math.Max(sliceFrom, bOffset+doneU+nextUnits)))
+						cursorU = sliceTo
+					}
+					slices = append(slices, DaySlice{
+						Date:     dayDate.Format("2006-01-02"),
+						DayIndex: cur,
+						Hours:    round1(take),
+						FromUnit: round1(sliceFrom),
+						ToUnit:   round1(sliceTo),
+					})
 					dayUsed[cur] += take
 					left -= take
 					endDay = cur
@@ -284,7 +365,11 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 			ItemID:        it.ID,
 			Title:         it.Title,
 			GroupName:     it.GroupName,
+			ChapterIndex:  chapterIdxMap[it.ID],
+			TotalChapters: len(order),
 			UnitSize:      it.UnitSize,
+			BookStartUnit: bookStartMap[it.ID],
+			BookEndUnit:   bEnd,
 			NormHours:     it.NormHours,
 			Priority:      it.Priority,
 			RemainingHrs:  rem,
@@ -299,6 +384,7 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 			IsCritical:    isCrit,
 			StartDayIndex: startDay,
 			EndDayIndex:   endDay,
+			DaySlices:     slices,
 		})
 	}
 
@@ -317,25 +403,37 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		quickFixes = append(quickFixes,
 			QuickFix{Kind: "extend_deadline", Label: fmt.Sprintf("Move deadline to %s", newDue), Value: newDue},
 			QuickFix{Kind: "add_hours", Label: fmt.Sprintf("+%.1fh / week", addPerWeek), Value: fmt.Sprintf("%.1f", addPerWeek)},
-			QuickFix{Kind: "defer_flexible", Label: "Defer 1 flexible item", Value: "1"},
 		)
+		if undeferredActiveCount > 1 {
+			quickFixes = append(quickFixes,
+				QuickFix{Kind: "defer_flexible", Label: "Defer 1 flexible item", Value: "1"},
+			)
+		}
 	}
 
-	// 5. Today's Focus (ССЗ): respect zero-hour days, reserve ratio, and predecessor completion
+	// 5. Today's Focus (ССЗ): respect zero-hour days, reserve ratio, pinned future starts, and same-day sequential completion
 	todayCap := availOn(today) * effectiveRatio
 	todaysFocus := []FocusItem{}
 	remToday := todayCap
+	virtualPct := map[string]int{}
+	for _, it := range snap.Items {
+		virtualPct[it.ID] = it.MyPercent
+	}
+	maxTodaySteps := max(wip, 4)
 	for _, si := range schedItems {
-		if len(todaysFocus) >= wip || remToday <= 0.05 {
+		if len(todaysFocus) >= maxTodaySteps || remToday <= 0.05 {
 			break
 		}
 		if si.MyPercent >= 100 || si.RemainingHrs <= 0 {
 			continue
 		}
-		// Verify all predecessors are actually completed (MyPercent >= 100)
+		if pinnedStartDay[si.ItemID] > 0 {
+			continue
+		}
+		// Verify all predecessors are completed either already or earlier in today's session queue
 		blocked := false
 		for _, dep := range si.DependsOn {
-			if depItem, exists := byID[dep]; exists && depItem.MyPercent < 100 {
+			if _, exists := byID[dep]; exists && virtualPct[dep] < 100 {
 				blocked = true
 				break
 			}
@@ -354,26 +452,53 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 		}
 		deltaPct := int(math.Round((alloc * pace / nh) * 100))
 		targetPct := si.MyPercent + deltaPct
-		if targetPct > 100 {
+		if targetPct > 100 || si.RemainingHrs-alloc <= 0.05 {
 			targetPct = 100
 		}
 		if targetPct <= si.MyPercent {
 			targetPct = min(100, si.MyPercent+15)
 		}
+		virtualPct[si.ItemID] = targetPct
 		fromU := round1(us * float64(si.MyPercent) / 100.0)
 		targetU := round1(us * float64(targetPct) / 100.0)
+		if discreteUnits && us >= 1.0 {
+			fromU = math.Round(us * float64(si.MyPercent) / 100.0)
+			targetU = math.Round(us * float64(targetPct) / 100.0)
+		}
+		bEnd := si.BookEndUnit
+		if bEnd <= 0 {
+			bEnd = us
+		}
+		bOffset := bEnd - us
+		bStart := si.BookStartUnit
+		if bStart <= 0 {
+			bStart = 1
+		}
+		var bookFrom, bookTarget float64
+		if discreteUnits && us >= 1.0 {
+			bookFrom = math.Min(bEnd, math.Max(bStart, math.Round(bOffset+fromU)+1.0))
+			bookTarget = math.Min(bEnd, math.Max(bookFrom, math.Round(bOffset+targetU)))
+		} else {
+			bookFrom = round1(math.Min(bEnd, bOffset+fromU))
+			bookTarget = round1(math.Min(bEnd, math.Max(bookFrom, bOffset+targetU)))
+		}
 		todaysFocus = append(todaysFocus, FocusItem{
-			ItemID:        si.ItemID,
-			Title:         si.Title,
-			GroupName:     si.GroupName,
-			FromPercent:   si.MyPercent,
-			TargetPercent: targetPct,
-			FromUnit:      fromU,
-			TargetUnit:    targetU,
-			UnitSize:      round1(us),
-			UnitName:      planUnit,
-			HoursToday:    round1(alloc),
-			IsCritical:    si.IsCritical,
+			ItemID:         si.ItemID,
+			Title:          si.Title,
+			GroupName:      si.GroupName,
+			ChapterIndex:   si.ChapterIndex,
+			TotalChapters:  si.TotalChapters,
+			FromPercent:    si.MyPercent,
+			TargetPercent:  targetPct,
+			FromUnit:       fromU,
+			TargetUnit:     targetU,
+			BookFromUnit:   round1(bookFrom),
+			BookTargetUnit: round1(bookTarget),
+			BookEndUnit:    round1(bEnd),
+			UnitSize:       round1(us),
+			UnitName:       planUnit,
+			HoursToday:     round1(alloc),
+			IsCritical:     si.IsCritical,
 		})
 		remToday -= alloc
 	}
@@ -454,8 +579,8 @@ func ComputeSchedule(snap TrackSnapshotInput, cal CalendarSettings, now time.Tim
 
 	weeksUntilDue := math.Max(1.0/7.0, horizonDays/7.0)
 	reqWeekly := 0.0
-	if totalRemHours > 0 {
-		reqWeekly = round1((totalRemHours / weeksUntilDue) / effectiveRatio)
+	if demandUntilDue > 0 {
+		reqWeekly = round1((demandUntilDue / weeksUntilDue) / effectiveRatio)
 	}
 
 	return ScheduleResult{

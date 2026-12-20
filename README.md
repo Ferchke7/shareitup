@@ -24,14 +24,16 @@ No bloated enterprise SaaS, no third-party cloud lock-in, and no losing Bash com
 - **Dual-Mode Tracks (`Study Together 0–100%` + `Jira-Style Assigned Tasks`)**
   - Mix shared learning items (everyone tracks honest `0–100%` with weighted checklist bundles) and assignable tasks (`Todo → In Progress → In Review → Done`) inside the same track.
   - **Full Creator Event History** (`track_events`) with category & participant filters covering every track, deadline, plan, item, progress, role, invite, and document event.
-- **Deterministic APS Scheduling, Book Blueprints & Concrete Daily Targets**
-  - Pure Go **APS (Advanced Planning & Scheduling)** engine: DAG topological sort, CPM critical path, resource balance, RCPSP calendar packing, concrete daily unit slicing (`0 → 28 / 42 pages · ~2.0h`), and team bottleneck detection.
-  - **3-Way Book & Syllabus Blueprint Importer**: 1-click curated blueprints (*DDIA*, *OSTEP*, *Go Concurrency*, *Algorithms 75*, *TOPIK II*, *Ship MVP*), raw Table-of-Contents / syllabus line parser, and automatic page/chapter splitter.
-  - Flexibly edit track deadlines, per-item hours / priority / pinned start dates / custom due dates, weekly study hours (`Mon–Sun`), WIP limits, safety buffer, and days off right from **Schedule** and **Pace Board**.
-- **Real-Time Collaborative Knowledge Base (Outline-Style + Obsidian Export)**
+- **Human-Centric APS Scheduling, Book Blueprints & Concrete Daily Page Slices (ShareItUp 3.0)**
+  - Pure Go **APS (Advanced Planning & Scheduling)** engine: DAG topological sort, CPM critical path, resource balance, RCPSP calendar packing, cumulative chapter page offsets (`p. 69–96 · ~1h 15m`), per-day concrete `day_slices`, and human-readable overload resolution.
+  - **Unified Minimalist Workspace (`264px` Single Sidebar)**: calm **Today Cockpit** (`Сегодня` / `오늘 집중`) with 3-zone book progress bar (`Already read` · `Today's slice` · `Remaining`), **Plan & Time** with 7-day desktop slice matrix & mobile 7-day horizontal date strip, and **All Books, Goals & Weekly Rhythm** with interactive 7-day free-time bar editor.
+  - **Two-Column Blueprint Studio & Live APS Forecast**: 1-click curated blueprints (*DDIA*, *OSTEP*, *Go Concurrency*, *Algorithms 75*, *TOPIK II*, *Ship MVP*), trilingual (`ko`/`ru`/`en`) Table-of-Contents parser (including page ranges like `p. 39–68` / `стр. 39–68`), and automatic page splitter paired with an instant **Live Schedule Forecast** before creating/importing.
+- **Split Focus Mode & Real-Time Collaborative Knowledge Base (Obsidian + Yjs)**
+  - **Split Focus Mode**: pair any collaborative Markdown note with a closable right-hand **Focus & Page Progress Companion Drawer** (`25:00` Pomodoro timer + tactile page tracker `p. 88 / 110` with `-5 / +5 / target` pills and sticky mobile reader bar).
   - Real-time multi-cursor editing via **Yjs CRDT** over persistent binary WebSockets + instant autosave + **Git-style revision history, LCS line-by-line diff (`+ / -`), and 1-click restore**.
-  - **Custom Library Categories** (create, color-code, rename with atomic note migration, delete), full-text search across notes & commands, quick **Bash / Pentest templates**, and a **1-click Copy Commands** inspector sidebar.
-  - Obsidian-compatible `[[wikilinks]]`, backlinks, interactive knowledge graph, and 1-click `.zip` Markdown vault export.
+  - **Custom Library Categories** (create, color-code, rename with atomic note migration, delete), full-text search across notes & commands, quick **Bash / Pentest templates**, Obsidian `[[wikilinks]]`, backlinks, interactive knowledge graph, and 1-click `.zip` Markdown vault export.
+- **Native Desktop & Mobile Companion Apps (`ShareItUp-Native v2.0.1`)**
+  - Kotlin Multiplatform + Compose Multiplatform client for **Android (`.apk`), iOS (`Arm64`), macOS (`.dmg`), Windows (`.msi`), and Linux (`.deb` / `.jar`)** with offline-first `~/.shareitup` workspace, live sync with `https://progress.duda.uz`, and a **Desktop System Tray + Always-on-Top Floating Focus Widget (`⌘⇧Space` / `Ctrl+Shift+Space`)**.
 - **Fast Real-Time Architecture**
   - `<50ms` live notifications via PostgreSQL `LISTEN/NOTIFY` → Server-Sent Events (SSE) with toast popups and bell center.
   - Gateway in-memory TTL session cache, keep-alive HTTP/2 upstream pooling, Gzip response compression, and optimistic `0ms` UI updates.

@@ -25,14 +25,25 @@ import {
   CalendarClock,
   Activity,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { api, BundleStep, CalendarSettings, Note, ScheduleResult, TrackEvent, TrackItem, TrackSnapshot } from '../lib/api'
 import { Locale, useI18n } from '../i18n'
-import { Avatar, Badge, Kbd, Modal, ProgressBar, ProgressRing } from '../components/UI'
+import {
+  fmtUnitNum,
+  formatDateShort,
+  formatDurationHuman,
+  formatHoursChip,
+  formatUnitSliceHuman,
+  toLocalIsoDate,
+  unitShort,
+} from '../lib/apsHuman'
+import { Avatar, Badge, Kbd, Modal, ProgressBar } from '../components/UI'
 import { OutlineEditor } from '../components/OutlineEditor'
 import { BlueprintImporterModal } from '../components/BlueprintImporterModal'
 
-type Tab = 'today' | 'items' | 'docs' | 'schedule' | 'pace' | 'participants' | 'history'
+type Tab = 'today' | 'items' | 'docs' | 'schedule' | 'freetime' | 'pace' | 'participants' | 'history'
 
 function addDaysISO(base: string, days: number): string {
   const d = base ? new Date(base + 'T00:00:00Z') : new Date()
@@ -59,8 +70,12 @@ export function TrackDetailPage({
   userName,
   initialItemId,
   initialNoteId,
+  initialFocusItemId,
+  initialSubTab,
+  navNonce,
   refreshSignal,
   onBack,
+  onWorkspaceChanged,
 }: {
   trackId: string
   teamId: string
@@ -68,11 +83,18 @@ export function TrackDetailPage({
   userName?: string
   initialItemId?: string
   initialNoteId?: string
+  initialFocusItemId?: string
+  initialSubTab?: Tab
+  navNonce?: number
   refreshSignal?: number
   onBack: () => void
+  onWorkspaceChanged?: () => void
 }) {
   const { t, locale } = useI18n()
-  const [tab, setTab] = useState<Tab>('today')
+  const [tab, setTab] = useState<Tab>(initialSubTab || 'schedule')
+  const [weekOffset, setWeekOffset] = useState(0)
+  const [selectedMobileDayIso, setSelectedMobileDayIso] = useState('')
+  const [autoStartFocusTimer, setAutoStartFocusTimer] = useState(false)
   const [modeFilter, setModeFilter] = useState<'all' | 'shared_progress' | 'assigned_task'>('all')
   const [docFilter, setDocFilter] = useState<'all' | 'items' | 'track'>('all')
   const [eventCatFilter, setEventCatFilter] = useState<string>('all')
@@ -190,13 +212,53 @@ export function TrackDetailPage({
 
   useEffect(() => {
     setOpenSubjectId(initialItemId || null)
-    setOpenNote(null)
-    setQuickPct(null)
-    load()
-    if (initialNoteId) {
-      api.getNote(initialNoteId).then(setOpenNote).catch(() => {})
+    if (!initialFocusItemId && !initialNoteId) {
+      setOpenNote(null)
     }
-  }, [trackId, initialItemId, initialNoteId])
+    setQuickPct(null)
+    setWeekOffset(0)
+    if (initialSubTab) setTab(initialSubTab)
+    load().then(async () => {
+      if (initialNoteId) {
+        api.getNote(initialNoteId).then(setOpenNote).catch(() => {})
+      }
+    })
+  }, [trackId, initialItemId, initialNoteId, initialSubTab, navNonce])
+
+  // Open or auto-create chapter note in Split Focus Mode when requested from Today / Sidebar
+  const handledFocusRef = useRef<string>('')
+  useEffect(() => {
+    if (!initialFocusItemId || !snap) return
+    const key = `${trackId}:${initialFocusItemId}:${navNonce ?? 0}`
+    if (handledFocusRef.current === key) return
+    handledFocusRef.current = key
+    const targetIt = snap.items.find((x) => x.id === initialFocusItemId)
+    if (!targetIt) return
+    const existing = trackDocs.find((d) => d.item_id === targetIt.id)
+    setAutoStartFocusTimer(true)
+    if (existing) {
+      api.getNote(existing.id).then(setOpenNote).catch(() => {})
+    } else if (snap.my_role !== 'guest' && snap.my_role !== 'observer') {
+      api
+        .createNote({
+          team_id: snap.track.team_id || teamId,
+          track_id: trackId,
+          item_id: targetIt.id,
+          item_title: targetIt.title,
+          collection: snap.track.title,
+          title: targetIt.title,
+          visibility: 'track',
+          markdown: `## ${targetIt.title}\n\n${t('focusNoteStarterBullets')}\n`,
+          commit_message: `${targetIt.title}`,
+        })
+        .then((created) => {
+          setTrackDocs((prev) => [created, ...prev])
+          setOpenNote(created)
+          onWorkspaceChanged?.()
+        })
+        .catch(() => {})
+    }
+  }, [initialFocusItemId, navNonce, snap, trackDocs, trackId, teamId])
 
   useEffect(() => {
     if (refreshSignal && refreshSignal > 0) {
@@ -259,6 +321,7 @@ export function TrackDetailPage({
     })
     setShowEditTrack(false)
     await load()
+    onWorkspaceChanged?.()
   }
 
   const openItemPlanModal = (it: TrackItem) => {
@@ -288,6 +351,7 @@ export function TrackDetailPage({
     })
     setEditPlanItem(null)
     await load()
+    onWorkspaceChanged?.()
   }
 
   const handleDeleteItem = async (itemId: string) => {
@@ -296,6 +360,7 @@ export function TrackDetailPage({
     setEditPlanItem(null)
     if (openSubjectId === itemId) setOpenSubjectId(null)
     await load()
+    onWorkspaceChanged?.()
   }
 
   const openMyPlanModal = () => {
@@ -364,7 +429,7 @@ export function TrackDetailPage({
         const key = dayKeys[d.getDay()]
         const base = calendar.weekly_hours[key] || 0
         if (base <= 0) continue
-        const iso = d.toISOString().slice(0, 10)
+        const iso = toLocalIsoDate(d)
         const add = Math.min(1, Math.round(left * 2) / 2)
         const existingIdx = nextDaysOff.findIndex((o) => o.date === iso)
         const nextHrs = (existingIdx >= 0 ? nextDaysOff[existingIdx].available_hours : base) + add
@@ -373,7 +438,7 @@ export function TrackDetailPage({
         } else {
           nextDaysOff.push({ date: iso, available_hours: nextHrs, reason: 'APS' })
         }
-        addedDates.push(`${iso} (+${add}h)`)
+        addedDates.push(`${iso} (+${formatHoursChip(add, locale)})`)
         left -= add
       }
       setPendingQuickFix({
@@ -383,6 +448,34 @@ export function TrackDetailPage({
         daysOff: nextDaysOff,
       })
       return
+    }
+    if (qf.kind === 'defer_flexible') {
+      const dueIso = (snap.track.due_date || sched?.due_date || '').slice(0, 10)
+      const uncompleted = snap.items.filter(
+        (x) => x.my_percent < 100 && (!dueIso || !x.planned_start || x.planned_start.slice(0, 10) <= dueIso),
+      )
+      const uncompletedIds = new Set(uncompleted.map((x) => x.id))
+      const blockedAsPrereq = new Set<string>()
+      for (const it of uncompleted) {
+        for (const dep of it.depends_on || []) {
+          if (uncompletedIds.has(dep)) blockedAsPrereq.add(dep)
+        }
+      }
+      const leafCandidates = uncompleted.filter((x) => !blockedAsPrereq.has(x.id))
+      const pool = leafCandidates.length > 0 ? leafCandidates : uncompleted
+      const idxMap = new Map(snap.items.map((x, idx) => [x.id, idx]))
+      const flexTarget = [...pool].sort((a, b) => {
+        const prioDiff = (b.priority || 2) - (a.priority || 2)
+        if (prioDiff !== 0) return prioDiff
+        return (idxMap.get(b.id) || 0) - (idxMap.get(a.id) || 0)
+      })[0]
+      if (flexTarget && canEdit) {
+        const deferStart = addDaysISO(dueIso, 1)
+        void api
+          .patchItem(trackId, flexTarget.id, { priority: 3, planned_start: deferStart })
+          .then(() => load())
+        return
+      }
     }
     openMyPlanModal()
   }
@@ -401,6 +494,7 @@ export function TrackDetailPage({
       }
       setPendingQuickFix(null)
       await load()
+      onWorkspaceChanged?.()
     } finally {
       setApplyingQuickFix(false)
     }
@@ -454,6 +548,7 @@ export function TrackDetailPage({
     })
     setEditItem(null)
     await load()
+    onWorkspaceChanged?.()
   }
 
   const addItem = async (e: React.FormEvent) => {
@@ -481,6 +576,7 @@ export function TrackDetailPage({
     setNewAssigneeId('')
     setShowAdd(false)
     await load()
+    onWorkspaceChanged?.()
   }
 
   const createProjectDoc = async (e: React.FormEvent) => {
@@ -621,17 +717,64 @@ export function TrackDetailPage({
     await load()
   }
 
-  // FULL OUTLINE EDITOR VIEW (when editing a document inside this track or subject)
+  const openOrCreateChapterNote = async (it: TrackItem, startTimer = false) => {
+    setAutoStartFocusTimer(startTimer)
+    const existing = trackDocs.find((d) => d.item_id === it.id)
+    if (existing) {
+      const full = await api.getNote(existing.id)
+      setOpenNote(full)
+      return
+    }
+    if (!canEdit) return
+    const created = await api.createNote({
+      team_id: snap.track.team_id || teamId,
+      track_id: trackId,
+      item_id: it.id,
+      item_title: it.title,
+      collection: snap.track.title,
+      title: it.title,
+      visibility: 'track',
+      markdown: `## ${it.title}\n\n${t('focusNoteStarterBullets')}\n`,
+      commit_message: `${it.title}`,
+    })
+    setTrackDocs((prev) => [created, ...prev])
+    setOpenNote(created)
+    onWorkspaceChanged?.()
+  }
+
+  const adjustSingleWeekdayHours = async (dayKey: string, dateIso?: string) => {
+    if (!calendar) return
+    const existingOverride = dateIso ? calendar.days_off?.find((o) => o.date === dateIso) : undefined
+    const cur = existingOverride !== undefined ? Number(existingOverride.available_hours) || 0 : Number(calendar.weekly_hours[dayKey]) || 0
+    const nextVal = cur >= 3.5 ? 0 : Math.round((cur + 0.5) * 2) / 2
+    const cleanedDaysOff = dateIso ? (calendar.days_off || []).filter((o) => o.date !== dateIso) : calendar.days_off || []
+    const nextCal: CalendarSettings = {
+      ...calendar,
+      weekly_hours: { ...calendar.weekly_hours, [dayKey]: nextVal },
+      days_off: cleanedDaysOff,
+    }
+    setCalendar(nextCal)
+    const saved = await api.saveCalendar(nextCal)
+    setCalendar(saved)
+    const freshSched = await api.schedule(trackId).catch(() => null)
+    if (freshSched) setSched(freshSched)
+    onWorkspaceChanged?.()
+  }
+
+  // FULL SPLIT FOCUS EDITOR VIEW (Obsidian Markdown Editor + Right Focus & Page Companion Drawer)
   if (openNote) {
     const linkedIt = openNote.item_id ? snap.items.find((i) => i.id === openNote.item_id) : openSubject
+    const linkedSched = linkedIt ? schedByItem[linkedIt.id] : undefined
+    const linkedFocus = linkedIt ? sched?.todays_focus.find((f) => f.item_id === linkedIt.id) : undefined
     return (
       <OutlineEditor
         note={openNote}
         currentUserName={userName}
         readOnly={isGuest}
-        breadcrumb={linkedIt ? `${snap.track.title} / ${linkedIt.title}` : `${snap.track.title} / ${t('notes')}`}
+        breadcrumb={linkedIt ? `${snap.track.title}  /  ${linkedIt.group_name ? `${linkedIt.group_name}  /  ` : ''}${linkedIt.title}` : `${snap.track.title}  /  ${t('notes')}`}
         onBack={() => {
           setOpenNote(null)
+          setAutoStartFocusTimer(false)
           load()
         }}
         onOpenNote={(id) => openNoteById(id)}
@@ -646,7 +789,16 @@ export function TrackDetailPage({
                 itemId: linkedIt.id,
                 itemTitle: linkedIt.title,
                 currentPercent: linkedIt.my_percent,
-                onProgressUpdated: () => load(),
+                unitSize: linkedIt.unit_size || linkedIt.norm_hours,
+                bookStartUnit: linkedSched?.book_start_unit,
+                bookEndUnit: linkedSched?.book_end_unit,
+                todayTargetUnit: linkedFocus?.book_target_unit || linkedSched?.book_end_unit,
+                planningUnit: snap.track.planning_unit,
+                autoStartTimer: autoStartFocusTimer,
+                onProgressUpdated: () => {
+                  load()
+                  onWorkspaceChanged?.()
+                },
               }
             : undefined
         }
@@ -965,134 +1117,113 @@ export function TrackDetailPage({
   })
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Top Bar */}
-      <div className="h-12 md:h-[52px] px-4 md:px-6 border-b border-[var(--border-default)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 text-sm min-w-0">
-          <button onClick={onBack} className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0">
-            {t('tracks')}
-          </button>
-          <span className="text-[var(--text-tertiary)] shrink-0">/</span>
-          <span className="font-medium truncate">{snap.track.title}</span>
-        </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <span className="hidden md:inline-flex">
-            <Badge tone={isAdmin ? 'purple' : isGuest ? 'warning' : 'neutral'}>
-              <Shield size={11} className="mr-1" /> {roleLabel(myRole)}
-            </Badge>
-          </span>
-          <span className="hidden sm:inline-flex"><Badge tone="neutral">{t('unitBadge')}: {unitLabel}</Badge></span>
-          {canEdit && (
-            <>
-              <button
-                onClick={() => setShowBlueprint(true)}
-                className="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)] text-[var(--accent-text)]"
-              >
-                <BookOpen size={14} /> <span className="hidden md:inline">{t('importBlueprintBtn')}</span>
-              </button>
-              <button
-                onClick={() => setShowInvite(true)}
-                className="h-8 px-2.5 sm:px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)]"
-              >
-                <UserPlus size={14} /> <span className="hidden md:inline">{t('invite')}</span>
-              </button>
-              <button
-                onClick={() => setShowAdd(true)}
-                className="h-8 px-2.5 sm:px-3 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Plus size={14} /> <span className="hidden md:inline">{t('addItem')}</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+    <div className="flex flex-col h-full bg-[var(--bg-canvas)]">
+      {/* ShareItUp 3.0 Plan Header + Clean Sub-Tabs (matches Figma 6:68 & 9:97) */}
+      <div className="px-4 sm:px-8 lg:px-14 pt-6 md:pt-8 border-b border-[var(--border-default)] bg-[var(--bg-canvas)] shrink-0">
+        <div className="max-w-[1060px] mx-auto space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap text-[12.5px] text-[var(--text-tertiary)]">
+                <span>
+                  {sched && sched.total_units
+                    ? `${fmtUnitNum(sched.completed_units)} / ${fmtUnitNum(sched.total_units)} ${unitShort(rawUnit, locale)} ${t('readOfTotalLabel')} (${snap.track.my_progress}%)`
+                    : `${snap.items.length} ${t('items').toLowerCase()} (${snap.track.my_progress}%)`}
+                </span>
+                <span>·</span>
+                <span>
+                  {t('goalDateLabel')}{' '}
+                  <b className="text-[var(--text-secondary)] font-medium">
+                    {formatDateShort(snap.track.due_date || sched?.due_date, locale)}
+                  </b>
+                </span>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={openEditTrackModal}
+                    className="text-[var(--accent-text)] hover:underline inline-flex items-center gap-0.5 font-medium"
+                  >
+                    <Pencil size={11} /> {t('changeLabel')}
+                  </button>
+                )}
+                {isGuest && (
+                  <Badge tone="warning">
+                    <Lock size={11} className="mr-1" /> {t('guestReadOnly')}
+                  </Badge>
+                )}
+              </div>
+              <h1 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.025em] text-[var(--text-primary)] truncate">
+                {t('planHeaderPrefix')} {snap.track.title}
+              </h1>
+            </div>
 
-      {/* Track Header + Tabs */}
-      <div className="px-4 md:px-8 pt-4 md:pt-5 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 md:pb-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg md:text-2xl font-semibold truncate">{snap.track.title}</h1>
-              <Badge tone={snap.track.kind === 'tasks' ? 'purple' : snap.track.kind === 'individual' ? 'success' : 'accent'}>
-                {t(snap.track.kind)}
-              </Badge>
-              {sched && (
-                <Badge tone={sched.is_overloaded ? 'warning' : 'success'}>
-                  {sched.is_overloaded ? `${t('scheduleTight')} · ${sched.load_percent}%` : `${t('scheduleHealthy')} · ${sched.load_percent}%`}
-                </Badge>
-              )}
-              {isGuest && (
-                <Badge tone="warning">
-                  <Lock size={11} className="mr-1" /> {t('guestReadOnly')}
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] mt-1 flex items-center gap-1.5 flex-wrap">
-              <span>{snap.participants.length} {t('participants').toLowerCase()}</span>
-              {snap.track.due_date ? (
-                <>
-                  <span>·</span>
-                  <span>{t('dueDate')}: <b>{snap.track.due_date}</b></span>
-                </>
-              ) : (
-                <>
-                  <span>·</span>
-                  <span>{t('noDeadline')}</span>
-                </>
-              )}
-              {sched && (
-                <>
-                  <span>·</span>
-                  <span>{sched.remaining_hours}h</span>
-                </>
-              )}
-              {canEdit && (
+            {canEdit && (
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 <button
-                  onClick={openEditTrackModal}
-                  className="ml-1 text-[var(--accent)] hover:underline inline-flex items-center gap-0.5 font-medium"
+                  type="button"
+                  onClick={() => setShowBlueprint(true)}
+                  className="h-9 px-3.5 rounded-[10px] bg-[var(--accent-soft)] hover:opacity-90 text-[var(--accent-text)] text-[12.5px] font-semibold inline-flex items-center gap-1.5"
                 >
-                  <Pencil size={11} /> {t('changeLabel')}
+                  <span>{t('importTocBtn3')}</span>
                 </button>
-              )}
-            </p>
+                <button
+                  type="button"
+                  onClick={() => setShowInvite(true)}
+                  className="h-9 px-3.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[12.5px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5"
+                >
+                  <UserPlus size={14} />
+                  <span>{t('shareWithTeamBtn3')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAdd(true)}
+                  title={t('addItem')}
+                  className="h-9 w-9 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] inline-flex items-center justify-center"
+                >
+                  <Plus size={15} />
+                </button>
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-3 px-3 py-1.5 sm:py-2 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-default)] self-start sm:self-auto">
-            <ProgressRing percent={snap.track.my_progress} size={36} />
-            <div>
-              <div className="text-[11px] text-[var(--text-tertiary)]">{t('items')}</div>
-              <div className="text-sm font-semibold">{snap.track.my_progress}%</div>
-            </div>
+
+          <div className="flex items-center gap-6 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+            {(
+              [
+                ['schedule', t('subTabDailySchedule')],
+                ['items', `${t('subTabAllChapters')} (${snap.items.length})`],
+                ['freetime', `${t('subTabMyFreeTime')} (${formatHoursChip(sched?.weekly_hours ?? 10, locale)})`],
+                ['docs', `${t('tabMaterials')} (${trackDocs.length})`],
+                ...(snap.participants.length > 1 || snap.track.kind !== 'individual'
+                  ? ([
+                      ['participants', `${t('tabTeam')} (${snap.participants.length})`],
+                      ['pace', t('paceBoard')],
+                      ['history', `${t('history')} (${trackEvents.length})`],
+                    ] as [Tab, string][])
+                  : ([['history', `${t('history')} (${trackEvents.length})`]] as [Tab, string][])),
+              ] as [Tab, string][]
+            ).map(([k, lbl]) => {
+              const active = tab === k
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTab(k)}
+                  className={`pb-2.5 text-[13.5px] border-b-[2.5px] transition-colors whitespace-nowrap ${
+                    active
+                      ? 'border-[var(--accent)] text-[var(--accent-text)] font-semibold'
+                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              )
+            })}
           </div>
-        </div>
-        <div className="flex items-center gap-5 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0">
-          {(
-            [
-              ['today', t('today')],
-              ['schedule', t('schedule')],
-              ['items', `${t('tabTasks')} (${snap.items.length})`],
-              ['docs', `${t('tabMaterials')} (${trackDocs.length})`],
-              ['pace', t('paceBoard')],
-              ['participants', `${t('tabTeam')} (${snap.participants.length})`],
-              ['history', `${t('history')} (${trackEvents.length})`],
-            ] as [Tab, string][]
-          ).map(([k, lbl]) => (
-            <button
-              key={k}
-              onClick={() => setTab(k)}
-              className={`pb-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                tab === k
-                  ? 'border-[var(--accent)] text-[var(--text-primary)]'
-                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
         </div>
       </div>
 
       {/* Tab Body */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-8 lg:px-14 py-6">
+        <div className="max-w-[1060px] mx-auto">
         {/* TAB 0: TODAY */}
         {tab === 'today' && (() => {
           const focusList = sched?.todays_focus || []
@@ -1373,11 +1504,23 @@ export function TrackDetailPage({
                             <div className="flex items-center gap-2.5 flex-wrap text-xs text-[var(--text-tertiary)] mt-1">
                               <span>{it.group_name}</span>
                               <span>·</span>
-                              <span>{it.unit_size} {unitLabel} (~{it.norm_hours}h)</span>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1 text-[var(--accent)] font-medium">
-                                <FileText size={12} /> {docsCount} {t('notes').toLowerCase()}
+                              <span>
+                                {si?.book_start_unit && si?.book_end_unit && rawUnit !== 'hours'
+                                  ? `${formatUnitSliceHuman(si.book_start_unit, si.book_end_unit, rawUnit, locale)} (~${formatDurationHuman(it.norm_hours, locale)})`
+                                  : `${it.unit_size} ${unitLabel} (~${formatDurationHuman(it.norm_hours, locale)})`}
                               </span>
+                              <span>·</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void openOrCreateChapterNote(it, false)
+                                }}
+                                className="inline-flex items-center gap-1 text-[var(--accent-text)] font-medium hover:underline"
+                              >
+                                <FileText size={12} />
+                                {docsCount > 0 ? `${docsCount} ${t('notes').toLowerCase()} ↗` : t('newNoteShort')}
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -1530,295 +1673,395 @@ export function TrackDetailPage({
           </div>
         )}
 
-        {/* TAB 3: CHRONOS × OBSIDIAN APS TIMELINE, TODAY'S FOCUS & PACE RADAR */}
-        {tab === 'schedule' && sched && (
-          <div className="space-y-5">
-            {/* Calm Mission Control Strip */}
-            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Badge tone={sched.is_overloaded ? 'warning' : 'success'}>
-                    {sched.is_overloaded ? `⚠ ${t('scheduleTight')} · ${sched.load_percent}%` : `● ${t('scheduleHealthy')} · ${sched.load_percent}%`}
-                  </Badge>
-                  <Badge tone="accent">{t('finishesOn')}: {sched.projected_finish}</Badge>
-                  <span className="text-xs text-[var(--text-tertiary)]">
-                    {t('targetLabel')}: <b className="text-[var(--text-primary)] font-mono">{snap.track.due_date || sched.due_date}</b>
-                  </span>
-                </div>
-                <div className="text-[11.5px] text-[var(--text-secondary)] font-mono">
-                  {sched.weekly_hours}h {t('perWeek')} · WIP {sched.wip_limit} · {sched.pace_factor}× · {t('buffer')} {sched.safety_buffer_pct}%
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  onClick={openMyPlanModal}
-                  className="h-8 px-3.5 rounded-lg ui-btn-primary text-white text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <SlidersHorizontal size={13} /> {t('adjustMyPlan')}
-                </button>
-                {canEdit && (
-                  <button
-                    onClick={openEditTrackModal}
-                    className="h-8 px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
-                  >
-                    <CalendarClock size={13} /> {t('editPlan')}
-                  </button>
-                )}
-              </div>
-            </div>
+        {/* TAB: DAILY SCHEDULE — 7-DAY CALENDAR MATRIX (Desktop 6:10) & DAY STRIP (Mobile 9:97) */}
+        {tab === 'schedule' && sched && (() => {
+          const baseToday = sched.today ? new Date(`${sched.today}T00:00:00`) : new Date()
+          baseToday.setHours(0, 0, 0, 0)
+          const startDt = new Date(baseToday.getTime() + weekOffset * 7 * 86400000)
 
-            {sched.is_overloaded && (
-              <div className="p-4 rounded-2xl bg-[var(--warning-soft)] border border-[var(--warning)]/70 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <Clock size={18} className="text-[var(--warning)] shrink-0" />
-                  <div>
-                    <div className="text-sm font-semibold text-[var(--text-primary)]">
-                      {t('scheduleTight')}: {sched.load_percent}% ({sched.deficit_hours}h {t('shortByDeadline')} · {sched.due_date})
+          const jsDayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+          const weekDays = Array.from({ length: 7 }, (_, i) => {
+            const dt = new Date(startDt.getTime() + i * 86400000)
+            const y = dt.getFullYear()
+            const m = String(dt.getMonth() + 1).padStart(2, '0')
+            const d = String(dt.getDate()).padStart(2, '0')
+            const iso = `${y}-${m}-${d}`
+            const wdKey = jsDayKeys[dt.getDay()]
+            const override = calendar?.days_off?.find((o) => o.date === iso)
+            const freeHrs =
+              override !== undefined
+                ? Math.max(0, Number(override.available_hours) || 0)
+                : calendar
+                  ? Number(calendar.weekly_hours[wdKey]) || 0
+                  : 1.5
+            return {
+              iso,
+              dayNum: dt.getDate(),
+              wdKey,
+              wdLabel: WEEK_DAY_LABELS[wdKey][locale],
+              freeHrs,
+            }
+          })
+
+          const weekIsoSet = new Set(weekDays.map((d) => d.iso))
+          const activeMobIso =
+            selectedMobileDayIso && weekIsoSet.has(selectedMobileDayIso)
+              ? selectedMobileDayIso
+              : weekDays[0].iso
+
+          const matrixItems = sched.items.filter(
+            (si) =>
+              (si.day_slices && si.day_slices.some((sl) => weekIsoSet.has(sl.date))) ||
+              (si.planned_start <= weekDays[6].iso && si.planned_end >= weekDays[0].iso),
+          )
+          const visibleRows = matrixItems.length > 0 ? matrixItems : sched.items.slice(0, 8)
+
+          const uShort = unitShort(rawUnit, locale)
+          const avgUph =
+            sched.remaining_hours > 0 && sched.total_units
+              ? Math.max(1, (sched.total_units - (sched.completed_units || 0)) / sched.remaining_hours)
+              : 15
+          const deficitUnits = Math.max(1, Math.round(sched.deficit_hours * avgUph))
+          const extendQf = sched.quick_fixes.find((q) => q.kind === 'extend_deadline')
+          const hoursQf = sched.quick_fixes.find((q) => q.kind === 'add_hours')
+          const deferQf = sched.quick_fixes.find((q) => q.kind === 'defer_flexible')
+
+          return (
+            <div className="space-y-6">
+              {/* Human Overload Resolution Card (matches Figma 6:86 & 9:97) */}
+              {sched.is_overloaded && (
+                <div className="rounded-[16px] bg-[var(--warning-soft)] border border-[var(--warning)] p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="text-[15px] font-bold text-[var(--warning)]">
+                      {rawUnit === 'hours'
+                        ? `${t('overloadHumanHeadlinePrefix')} ${formatDurationHuman(sched.deficit_hours, locale)}`
+                        : `${t('overloadHumanHeadlinePrefix')} ${deficitUnits} ${uShort} (~${formatDurationHuman(sched.deficit_hours, locale)})`}
                     </div>
-                    <div className="text-xs text-[var(--text-secondary)]">
-                      {sched.weekly_hours}h {t('perWeek')} · {sched.pace_factor}× — {t('pickQuickFix')}
-                    </div>
+                    <span className="px-3 py-1 rounded-full bg-[var(--bg-surface)] text-[var(--warning)] font-mono text-[11.5px] font-medium self-start sm:self-auto">
+                      {t('overloadUnchangedForecast')} {formatDateShort(sched.projected_finish, locale)}
+                    </span>
                   </div>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {sched.quick_fixes.map((qf) => (
-                    <button
-                      key={qf.kind}
-                      type="button"
-                      onClick={() => applyQuickFix(qf)}
-                      className="h-7 px-3 rounded-full bg-[var(--bg-surface)] border border-[var(--warning)] text-[var(--warning)] hover:bg-[var(--warning)] hover:text-white text-xs font-semibold transition-colors"
-                    >
-                      {qf.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="grid xl:grid-cols-[1fr_340px] gap-5 items-start">
-              <div className="space-y-5 min-w-0">
-                {/* Visual CPM Dependency Timeline */}
-                <div className="ui-card overflow-hidden">
-                  <div className="px-4 py-3 bg-[var(--bg-sidebar)] border-b border-[var(--border-default)] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="ui-section-label">
-                        {t('cpmTimelineTitle')} · {sched.today} → {sched.projected_finish}
-                      </span>
-                      <Badge tone="accent">{t('today')}</Badge>
-                    </div>
-                    <button onClick={load} className="text-xs text-[var(--accent-text)] inline-flex items-center gap-1 hover:underline">
-                      <RefreshCw size={12} /> {t('recalculate')}
-                    </button>
-                  </div>
-
-                  {sched.items.map((si) => {
-                    const fullItem = snap.items.find((x) => x.id === si.item_id)
-                    const linkedDoc = trackDocs.find((d) => d.item_id === si.item_id)
-                    const maxD = Math.max(14, ...sched.items.map((x) => x.end_day_index + 1))
-                    const leftPct = (si.start_day_index / maxD) * 100
-                    const widthPct = Math.max(14, ((si.end_day_index - si.start_day_index + 1) / maxD) * 100)
-                    const tone = si.my_percent === 100 ? 'success' : si.is_critical ? 'danger' : 'accent'
-                    return (
-                      <div
-                        key={si.item_id}
-                        className="px-4 py-3 border-t border-[var(--border-default)] flex flex-col md:grid md:grid-cols-[248px_1fr_auto] gap-2 md:gap-4 md:items-center hover:bg-[var(--bg-subtle)]/40 transition-colors"
+                  <p className="text-[13px] text-[var(--text-primary)]">{t('overloadHumanDesc')}</p>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {extendQf && (
+                      <button
+                        type="button"
+                        onClick={() => applyQuickFix(extendQf)}
+                        className="h-9 px-4 rounded-[10px] ui-btn-primary text-white text-[12.5px] font-semibold"
                       >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-xs font-semibold truncate text-[var(--text-primary)]">{si.title}</span>
-                            {si.custom_start && <Badge tone="purple">{t('pinnedBadge')}</Badge>}
-                          </div>
-                          <div className="flex items-center gap-2 text-[11px] text-[var(--text-tertiary)] flex-wrap">
-                            <span className="font-mono">
-                              {si.planned_start} → {si.planned_end} · {si.norm_hours}h
-                            </span>
-                            {linkedDoc && (
-                              <button
-                                type="button"
-                                onClick={() => openNoteById(linkedDoc.id)}
-                                className="text-[var(--wikilink)] hover:underline truncate max-w-[140px]"
-                              >
-                                [[{linkedDoc.title}]]
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div
-                          onClick={() => canEdit && fullItem && openItemPlanModal(fullItem)}
-                          className={`relative h-8 rounded-lg bg-[var(--bg-app)] border border-[var(--border-default)]/70 overflow-hidden ${canEdit ? 'cursor-pointer' : ''}`}
-                          title={canEdit ? t('editItemPlan') : undefined}
-                        >
-                          <div
-                            className="absolute top-1 bottom-1 rounded-md overflow-hidden flex items-center border"
-                            style={{
-                              left: `${Math.min(82, leftPct)}%`,
-                              width: `${Math.min(100 - Math.min(82, leftPct), widthPct)}%`,
-                              background: `var(--${tone}-soft)`,
-                              borderColor: `var(--${tone})`,
-                            }}
-                          >
-                            {/* Translucent inner progress fill */}
-                            {si.my_percent > 0 && (
-                              <div
-                                className="absolute inset-y-0 left-0 pointer-events-none"
-                                style={{
-                                  width: `${si.my_percent}%`,
-                                  background: `var(--${tone})`,
-                                  opacity: 0.24,
-                                }}
-                              />
-                            )}
-                            <span
-                              className="relative z-10 px-2 text-[11px] font-medium truncate"
-                              style={{ color: `var(--${tone})` }}
-                            >
-                              {si.my_percent === 100
-                                ? t('done100')
-                                : si.is_critical
-                                  ? `⚡ ${t('criticalPath')} · ${si.my_percent}%`
-                                  : `${si.my_percent}% · +${si.buffer_days}d`}
-                            </span>
-                          </div>
-                        </div>
-
-                        {canEdit && fullItem && (
-                          <button
-                            onClick={() => openItemPlanModal(fullItem)}
-                            className="h-7 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--accent)] hover:text-[var(--accent-text)] text-[11px] font-medium inline-flex items-center gap-1 self-end md:self-auto"
-                          >
-                            <Pencil size={11} /> {t('edit')}
-                          </button>
-                        )}
-                      </div>
-                    )
-                  })}
+                        {t('qfMoveFinishRecommended')} {formatDateShort(extendQf.value, locale)} {t('qfRecommendedSuffix')}
+                      </button>
+                    )}
+                    {hoursQf && (
+                      <button
+                        type="button"
+                        onClick={() => applyQuickFix(hoursQf)}
+                        className="h-9 px-3.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[12.5px] font-medium text-[var(--text-primary)]"
+                      >
+                        {t('qfAddMinutesLabel')} (+{formatHoursChip(parseFloat(hoursQf.value) || 1, locale)} {t('perWeek')})
+                      </button>
+                    )}
+                    {deferQf && (
+                      <button
+                        type="button"
+                        onClick={() => applyQuickFix(deferQf)}
+                        className="h-9 px-3.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[12.5px] font-medium text-[var(--text-primary)]"
+                      >
+                        {t('qfMakeOptionalLabel')}
+                      </button>
+                    )}
+                  </div>
                 </div>
+              )}
 
-                {/* Team Pace Radar */}
-                {sched.pace_board.length > 0 && (
-                  <div className="ui-card p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="ui-section-label">{t('teamPaceTitle')}</span>
-                      <span className="text-[11px] text-[var(--text-tertiary)]">{sched.pace_board.length} {t('activeLearners')}</span>
+              {/* Week Navigation Header (matches Figma 6:99) */}
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+                  {t('weekHeaderPrefix')} {formatDateShort(weekDays[0].iso, locale)} – {formatDateShort(weekDays[6].iso, locale)}
+                </h2>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setWeekOffset((w) => w - 1)}
+                    className="h-8 w-8 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] inline-flex items-center justify-center text-[var(--text-secondary)]"
+                  >
+                    <ChevronLeft size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWeekOffset(0)}
+                    className="h-8 px-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--accent-text)]"
+                  >
+                    {t('currentWeekBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWeekOffset((w) => w + 1)}
+                    className="h-8 w-8 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] inline-flex items-center justify-center text-[var(--text-secondary)]"
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {snap.items.length === 0 ? (
+                <div className="rounded-[16px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-8 text-center space-y-3">
+                  <p className="text-sm text-[var(--text-secondary)]">{t('noItemsYet')}</p>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setShowBlueprint(true)}
+                      className="h-9 px-4 rounded-[10px] ui-btn-primary text-white text-xs font-semibold"
+                    >
+                      {t('importTocBtn3')}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* DESKTOP 7-DAY CALENDAR MATRIX (md+, matches Figma 6:10) */}
+                  <div className="hidden md:block rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden shadow-[var(--shadow-card)]">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-[var(--bg-sidebar)] border-b border-[var(--border-default)]">
+                            <th className="text-left px-4 py-3 font-medium text-[var(--text-secondary)] w-[250px]">
+                              {t('colChapterStep')}
+                            </th>
+                            {weekDays.map((wd) => (
+                              <th key={wd.iso} className="px-2 py-3 text-center font-semibold text-[var(--text-primary)] min-w-[104px]">
+                                {wd.wdLabel} {wd.dayNum}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-default)]">
+                          {visibleRows.map((si) => {
+                            const fullIt = snap.items.find((x) => x.id === si.item_id)
+                            return (
+                              <tr key={si.item_id} className="hover:bg-[var(--bg-sidebar)]/40 transition-colors">
+                                <td className="px-4 py-3.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => fullIt && void openOrCreateChapterNote(fullIt, false)}
+                                    className="text-left group space-y-0.5 max-w-[235px]"
+                                  >
+                                    <div className="text-[13px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-text)] truncate">
+                                      {si.title}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-[var(--text-tertiary)]">
+                                      {si.my_percent === 100
+                                        ? `✓ ${t('done100')}`
+                                        : si.book_start_unit && si.book_end_unit && rawUnit !== 'hours'
+                                          ? `${formatUnitSliceHuman(si.book_start_unit, si.book_end_unit, rawUnit, locale)} · ${si.my_percent}%`
+                                          : `${si.my_percent}% · ${formatDurationHuman(si.remaining_hours, locale)}`}
+                                    </div>
+                                  </button>
+                                </td>
+                                {weekDays.map((wd) => {
+                                  const sl = si.day_slices?.find((s) => s.date === wd.iso)
+                                  if (!sl) {
+                                    return (
+                                      <td key={wd.iso} className="px-2 py-3 text-center text-[var(--text-tertiary)]/55 font-mono">
+                                        —
+                                      </td>
+                                    )
+                                  }
+                                  const pastDue = Boolean(snap.track.due_date && wd.iso > snap.track.due_date)
+                                  return (
+                                    <td key={wd.iso} className="px-1.5 py-2.5 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => fullIt && openProgress(fullIt)}
+                                        className={`w-full px-2 py-1.5 rounded-[10px] flex flex-col items-center justify-center gap-0.5 transition-opacity hover:opacity-90 ${
+                                          pastDue
+                                            ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                                            : 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                                        }`}
+                                      >
+                                        <span className="font-mono text-[11px] font-semibold whitespace-nowrap">
+                                          {rawUnit === 'hours'
+                                            ? formatDurationHuman(sl.hours, locale)
+                                            : formatUnitSliceHuman(sl.from_unit, sl.to_unit, rawUnit, locale)}
+                                        </span>
+                                        <span className="text-[10.5px] text-[var(--text-secondary)]">
+                                          {formatDurationHuman(sl.hours, locale)}
+                                        </span>
+                                      </button>
+                                    </td>
+                                  )
+                                })}
+                              </tr>
+                            )
+                          })}
+
+                          {/* Clickable Daily Free Hours Footer Row (matches Figma 6:10 bottom row) */}
+                          <tr className="bg-[var(--bg-sidebar)] font-medium">
+                            <td className="px-4 py-3 text-[12.5px] text-[var(--text-primary)]">
+                              {t('freePerDayRowLabel')}
+                            </td>
+                            {weekDays.map((wd) => (
+                              <td key={wd.iso} className="px-2 py-2.5 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => void adjustSingleWeekdayHours(wd.wdKey, wd.iso)}
+                                  className={`px-2.5 py-1 rounded-lg font-mono text-[11.5px] transition-colors ${
+                                    wd.freeHrs > 0
+                                      ? 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent-text)]'
+                                      : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]'
+                                  }`}
+                                >
+                                  {wd.freeHrs > 0 ? formatHoursChip(wd.freeHrs, locale) : t('dayOffWord')}
+                                </button>
+                              </td>
+                            ))}
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
-                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                      {sched.pace_board.map((c) => {
-                        const isMe = c.user_id === currentUserId
-                        const tone =
-                          c.bucket === 'behind_3plus'
-                            ? 'danger'
-                            : c.bucket === 'behind_1_2'
-                              ? 'warning'
-                              : c.bucket === 'on_track'
-                                ? 'accent'
-                                : 'success'
+                  </div>
+
+                  {/* MOBILE 7-DAY HORIZONTAL DATE STRIP + VERTICAL AGENDA CARDS (< md, matches Figma 9:97) */}
+                  <div className="md:hidden space-y-4">
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {weekDays.map((wd) => {
+                        const sel = wd.iso === activeMobIso
                         return (
-                          <div
-                            key={c.user_id}
-                            className={`p-3 rounded-xl border bg-[var(--bg-sidebar)] space-y-2 ${
-                              isMe ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/30' : 'border-[var(--border-default)]'
+                          <button
+                            key={wd.iso}
+                            type="button"
+                            onClick={() => setSelectedMobileDayIso(wd.iso)}
+                            className={`py-2.5 rounded-[12px] border flex flex-col items-center gap-0.5 transition-all ${
+                              sel
+                                ? 'bg-[var(--accent)] border-[var(--accent)] text-white font-semibold'
+                                : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-primary)]'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold truncate text-[var(--text-primary)]">
-                                {c.user_name}
-                                {isMe ? ` ${t('youBadge')}` : ''}
-                              </span>
-                              <Badge tone={tone}>{c.days_delta > 0 ? `+${c.days_delta}d` : `${c.days_delta}d`}</Badge>
-                            </div>
-                            <div className="text-[11px] text-[var(--text-tertiary)] truncate">{c.current_item}</div>
-                            <ProgressBar percent={c.overall_percent} color={`var(--${tone})`} height={5} />
-                          </div>
+                            <span className={`text-[10.5px] ${sel ? 'text-white/85' : 'text-[var(--text-tertiary)]'}`}>
+                              {wd.wdLabel}
+                            </span>
+                            <span className="text-[14px] font-bold">{wd.dayNum}</span>
+                          </button>
                         )
                       })}
                     </div>
-                  </div>
-                )}
-              </div>
 
-              {/* Right Cockpit: Today's Focus + Live 25m Timer */}
-              <div className="space-y-4">
-                <div className="ui-card p-4 space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="ui-section-label">{t('todaysFocus')}</span>
-                    <button onClick={openMyPlanModal} title={t('adjustMyPlan')}>
-                      <Badge tone="accent">{sched.today_available} {t('hoursToday')}</Badge>
-                    </button>
-                  </div>
-                  {(() => {
-                    const plannedToday = sched.todays_focus.reduce((a, f) => a + f.hours_today, 0)
-                    const capPct = sched.today_available > 0 ? Math.min(100, Math.round((plannedToday / sched.today_available) * 100)) : 0
-                    return <ProgressBar percent={capPct} height={6} />
-                  })()}
-
-                  {sched.todays_focus.length === 0 ? (
-                    <p className="text-xs text-[var(--text-tertiary)] py-2">{t('allCompletedToday')}</p>
-                  ) : (
-                    sched.todays_focus.map((f) => {
-                      const fullItem = snap.items.find((x) => x.id === f.item_id)
-                      const linkedDoc = trackDocs.find((d) => d.item_id === f.item_id)
-                      const isFocusing = focusItemId === f.item_id
-                      const mm = String(Math.floor(focusSeconds / 60)).padStart(2, '0')
-                      const ss = String(focusSeconds % 60).padStart(2, '0')
+                    {(() => {
+                      const chosenDay = weekDays.find((d) => d.iso === activeMobIso) || weekDays[0]
+                      const slicesForDay = sched.items.flatMap((si) => {
+                        const hit = si.day_slices?.find((s) => s.date === chosenDay.iso)
+                        return hit ? [{ si, sl: hit }] : []
+                      })
                       return (
-                        <div
-                          key={f.item_id}
-                          className={`p-3.5 rounded-xl bg-[var(--bg-sidebar)] border space-y-2.5 ${
-                            f.is_critical ? 'border-[var(--danger)]/60' : 'border-[var(--border-default)]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            {f.is_critical ? <Badge tone="danger">⚡ {t('criticalPath')}</Badge> : <Badge tone="accent">WIP</Badge>}
-                            <span className="font-mono text-[11px] text-[var(--text-tertiary)]">~{f.hours_today}h</span>
-                          </div>
-                          <div className="text-xs font-semibold text-[var(--text-primary)] leading-snug">{f.title}</div>
-                          <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                            {f.from_percent}% → {f.target_percent}%
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                            <span className="font-semibold">
+                              {formatDateShort(chosenDay.iso, locale)} ·{' '}
+                              {chosenDay.freeHrs > 0 ? formatHoursChip(chosenDay.freeHrs, locale) : t('dayOffWord')}
+                            </span>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (isFocusing) {
-                                  setFocusItemId(null)
-                                } else {
-                                  setFocusSeconds(25 * 60)
-                                  setFocusItemId(f.item_id)
-                                }
-                              }}
-                              className={`h-7 px-2.5 rounded-lg text-[11px] font-medium font-mono transition-colors ${
-                                isFocusing
-                                  ? 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success)]'
-                                  : 'ui-btn-primary text-white'
-                              }`}
+                              onClick={() => void adjustSingleWeekdayHours(chosenDay.wdKey, chosenDay.iso)}
+                              className="text-[var(--accent-text)] font-medium"
                             >
-                              {isFocusing ? `⏸ ${mm}:${ss}` : t('focus25m')}
+                              +{formatHoursChip(0.5, locale)} / {t('dayOffWord')}
                             </button>
-                            {canEdit && fullItem && (
-                              <button
-                                type="button"
-                                onClick={() => openProgress(fullItem)}
-                                className="h-7 px-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[11px] font-medium"
-                              >
-                                {t('logPercent')}
-                              </button>
-                            )}
-                            {linkedDoc && (
-                              <button
-                                type="button"
-                                onClick={() => openNoteById(linkedDoc.id)}
-                                className="h-7 px-2.5 rounded-lg bg-[var(--wikilink-soft)] text-[var(--wikilink)] text-[11px] font-medium"
-                              >
-                                {t('noteLabel')}
-                              </button>
-                            )}
                           </div>
+
+                          {slicesForDay.length === 0 ? (
+                            <div className="rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-center text-xs text-[var(--text-tertiary)]">
+                              {chosenDay.freeHrs <= 0 ? t('dayOffWord') : t('allDoneTodayTitle')}
+                            </div>
+                          ) : (
+                            slicesForDay.map(({ si, sl }) => {
+                              const fullIt = snap.items.find((x) => x.id === si.item_id)
+                              return (
+                                <button
+                                  key={`${si.item_id}-${sl.date}`}
+                                  type="button"
+                                  onClick={() => fullIt && openProgress(fullIt)}
+                                  className="w-full p-4 rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-left space-y-2"
+                                >
+                                  <div className="text-[14px] font-semibold text-[var(--text-primary)]">{si.title}</div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] font-mono text-[11.5px] font-medium">
+                                      {rawUnit === 'hours'
+                                        ? formatDurationHuman(sl.hours, locale)
+                                        : formatUnitSliceHuman(sl.from_unit, sl.to_unit, rawUnit, locale)}
+                                    </span>
+                                    <span className="font-mono text-xs text-[var(--text-secondary)]">
+                                      {formatDurationHuman(sl.hours, locale)}
+                                    </span>
+                                  </div>
+                                </button>
+                              )
+                            })
+                          )}
                         </div>
                       )
-                    })
-                  )}
+                    })()}
+                  </div>
+                </>
+              )}
+            </div>
+          )
+        })()}
+
+        {/* TAB: MY FREE TIME — INTERACTIVE 7-DAY RHYTHM SCULPTOR */}
+        {tab === 'freetime' && (
+          <div className="space-y-5">
+            <div className="rounded-[18px] bg-[var(--bg-surface)] border border-[var(--border-default)] p-5 sm:p-6 space-y-5 shadow-[var(--shadow-card)]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="text-[18px] font-bold text-[var(--text-primary)]">{t('freeTimeCardTitle')}</h2>
+                  <p className="text-[13px] text-[var(--text-secondary)]">{t('freeTimeCardDesc')}</p>
                 </div>
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] font-mono text-xs font-semibold">
+                    {t('totalPerWeekBadge')} {formatHoursChip(sched?.weekly_hours ?? 10, locale)} {t('perWeek')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={openMyPlanModal}
+                    className="h-8 px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    <SlidersHorizontal size={12} /> {t('bufferDaysOffTitle')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 sm:gap-3">
+                {WEEK_DAY_KEYS.map((key) => {
+                  const hrs = calendar ? Number(calendar.weekly_hours[key]) || 0 : 2
+                  const barPct = hrs <= 0 ? 12 : Math.max(22, Math.round((hrs / 5) * 100))
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => void adjustSingleWeekdayHours(key)}
+                      className="rounded-[14px] bg-[var(--bg-sidebar)] hover:bg-[var(--bg-subtle)] border border-transparent hover:border-[var(--border-strong)] p-3 flex flex-col items-center justify-end gap-2 min-h-[150px] transition-all"
+                    >
+                      <div className="w-full flex-1 flex items-end justify-center">
+                        <div
+                          className={`w-8 sm:w-11 rounded-[8px] transition-all duration-200 ${
+                            hrs > 0 ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]'
+                          }`}
+                          style={{ height: `${Math.min(100, barPct)}%`, minHeight: hrs > 0 ? '26px' : '8px' }}
+                        />
+                      </div>
+                      <span
+                        className={`font-mono text-xs font-medium ${
+                          hrs > 0 ? 'text-[var(--accent-text)]' : 'text-[var(--text-tertiary)]'
+                        }`}
+                      >
+                        {hrs > 0 ? formatHoursChip(hrs, locale) : t('dayOffWord')}
+                      </span>
+                      <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                        {WEEK_DAY_LABELS[key][locale]}
+                      </span>
+                    </button>
+                  )
+                })}
               </div>
             </div>
           </div>
@@ -2137,6 +2380,7 @@ export function TrackDetailPage({
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {/* Modal: Tactile Obsidian Update Progress 0-100% */}
@@ -2986,7 +3230,10 @@ export function TrackDetailPage({
           trackId={trackId}
           planningUnit={snap.track.planning_unit}
           onClose={() => setShowBlueprint(false)}
-          onImported={() => void load()}
+          onImported={() => {
+            void load()
+            onWorkspaceChanged?.()
+          }}
         />
       )}
     </div>

@@ -46,11 +46,14 @@ import {
   Terminal,
   Copy,
   Lock,
+  Play,
+  Pause,
 } from 'lucide-react'
 import { api, DiffResult, Note, NoteCategory, NoteRevision } from '../lib/api'
 import { htmlToMarkdown, markdownToHtml } from '../lib/markdown'
 import { CollabPeer, CollabProvider, CollabStatus } from '../lib/collabProvider'
 import { useI18n } from '../i18n'
+import { formatUnitSliceHuman, unitShort } from '../lib/apsHuman'
 import { Avatar, Badge } from './UI'
 
 export interface OutlineEditorProps {
@@ -62,12 +65,18 @@ export interface OutlineEditorProps {
   onBack?: () => void
   onOpenNote?: (noteId: string) => void
   onSaved?: (updated: Note) => void
-  /** Optional: when editing inside a Track Subject/Item, allow updating 0-100% in the same commit! */
+  /** Optional: when editing inside a Track Subject/Item, allow updating page/unit & 0-100% in Split Focus Mode */
   linkedItemProgress?: {
     trackId: string
     itemId: string
     itemTitle: string
     currentPercent: number
+    unitSize?: number
+    bookStartUnit?: number
+    bookEndUnit?: number
+    todayTargetUnit?: number
+    planningUnit?: string
+    autoStartTimer?: boolean
     onProgressUpdated?: () => void
   }
 }
@@ -88,7 +97,7 @@ function OutlineEditorInner({
   onSaved,
   linkedItemProgress,
 }: OutlineEditorProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const [view, setView] = useState<'edit' | 'history'>('edit')
   const [rawMode, setRawMode] = useState(false)
   const [title, setTitle] = useState(note.title)
@@ -145,9 +154,85 @@ function OutlineEditorInner({
   const didSeedRef = useRef(false)
   const rawDirtyRef = useRef(false)
 
-  // Optional inline progress update
+  // Optional inline progress update + Split Focus Companion Drawer (Pomodoro + Page Tracker)
   const [updatePctEnabled, setUpdatePctEnabled] = useState(false)
   const [newPct, setNewPct] = useState(linkedItemProgress?.currentPercent ?? 0)
+  const [focusDrawerOpen, setFocusDrawerOpen] = useState(() => Boolean(linkedItemProgress))
+  const [timerSeconds, setTimerSeconds] = useState(25 * 60)
+  const [timerRunning, setTimerRunning] = useState(() => Boolean(linkedItemProgress?.autoStartTimer))
+  const [savingPageProgress, setSavingPageProgress] = useState(false)
+
+  const itemUnitSize = Math.max(1, linkedItemProgress?.unitSize || 100)
+  const itemBookEnd = linkedItemProgress?.bookEndUnit && linkedItemProgress.bookEndUnit > 0
+    ? linkedItemProgress.bookEndUnit
+    : itemUnitSize
+  const itemBookOffset = Math.max(0, itemBookEnd - itemUnitSize)
+  const itemBookStart = linkedItemProgress?.bookStartUnit && linkedItemProgress.bookStartUnit > 0
+    ? linkedItemProgress.bookStartUnit
+    : itemBookOffset + 1
+
+  const pctToBookUnit = useCallback(
+    (pctVal: number) => {
+      if (pctVal <= 0) return Math.round(itemBookOffset)
+      return Math.min(Math.round(itemBookEnd), Math.round(itemBookOffset + (itemUnitSize * pctVal) / 100))
+    },
+    [itemBookEnd, itemBookOffset, itemUnitSize],
+  )
+
+  const [pageInput, setPageInput] = useState<number>(() => pctToBookUnit(linkedItemProgress?.currentPercent ?? 0))
+
+  useEffect(() => {
+    setPageInput(pctToBookUnit(linkedItemProgress?.currentPercent ?? 0))
+  }, [linkedItemProgress?.itemId, linkedItemProgress?.currentPercent, pctToBookUnit])
+
+  useEffect(() => {
+    if (!timerRunning) return
+    const id = window.setInterval(() => {
+      setTimerSeconds((s) => {
+        if (s <= 1) {
+          setTimerRunning(false)
+          return 0
+        }
+        return s - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [timerRunning])
+
+  const adjustPageTo = (nextUnitVal: number) => {
+    const clamped = Math.max(Math.round(itemBookOffset), Math.min(Math.round(itemBookEnd), Math.round(nextUnitVal)))
+    setPageInput(clamped)
+    const computedPct = Math.max(0, Math.min(100, Math.round(((clamped - itemBookOffset) / itemUnitSize) * 100)))
+    setNewPct(computedPct)
+  }
+
+  const saveQuickPageProgress = async (overrideUnit?: number) => {
+    if (!linkedItemProgress || readOnly || savingPageProgress) return
+    const targetU = overrideUnit !== undefined ? overrideUnit : pageInput
+    const clampedU = Math.max(Math.round(itemBookOffset), Math.min(Math.round(itemBookEnd), Math.round(targetU)))
+    const computedPct = Math.max(0, Math.min(100, Math.round(((clampedU - itemBookOffset) / itemUnitSize) * 100)))
+    setPageInput(clampedU)
+    setNewPct(computedPct)
+    setSavingPageProgress(true)
+    try {
+      if (dirtyRef.current) {
+        await performAutosave(false)
+      }
+      const uLbl = unitShort(linkedItemProgress.planningUnit || 'pages', locale)
+      await api.updateProgress(linkedItemProgress.trackId, linkedItemProgress.itemId, {
+        percent: computedPct,
+        comment: `${clampedU} ${uLbl} (${computedPct}%)`,
+        note_id: note.id,
+        note_title: draftRef.current.title || title,
+        revision_num: noteMetaRef.current.latest_rev_num || 1,
+      })
+      linkedItemProgress.onProgressUpdated?.()
+      setSavedToast(`${t('saved')} · ${clampedU} ${uLbl} (${computedPct}%)`)
+      window.setTimeout(() => setSavedToast(''), 2400)
+    } finally {
+      setSavingPageProgress(false)
+    }
+  }
 
   // Git History & Diff state
   const [revisions, setRevisions] = useState<NoteRevision[]>([])
@@ -754,6 +839,17 @@ function OutlineEditorInner({
                   {t('share')}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setFocusDrawerOpen((v) => !v)}
+                className={`hidden lg:inline-flex h-8 px-2.5 rounded-md items-center gap-1 text-xs font-medium transition-colors ${
+                  focusDrawerOpen
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'text-[var(--accent-text)] hover:bg-[var(--accent-soft)]'
+                }`}
+              >
+                {focusDrawerOpen ? t('hideDrawerBtn') : t('showFocusDrawerBtn')}
+              </button>
             </div>
           )}
           {readOnly && (
@@ -780,10 +876,10 @@ function OutlineEditorInner({
         </div>
       )}
 
-      {/* VIEW 1: CLEAN CENTERED COLLABORATIVE EDITOR (NO PERMANENT SIDEBARS) */}
+      {/* VIEW 1: SPLIT FOCUS MODE — CLEAN OBSIDIAN EDITOR + OPTIONAL RIGHT FOCUS & PAGE COMPANION */}
       {view === 'edit' && (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
-          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="flex-1 min-h-0 flex overflow-hidden relative">
+          <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden relative">
             {/* Collapsible Formatting Bar (hidden by default, toggled via T button) */}
             {showFormatBar && !rawMode && !readOnly && editor && (
               <div className="px-4 md:px-6 py-1.5 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)]/60 flex items-center gap-1 overflow-x-auto shrink-0 relative">
@@ -953,12 +1049,28 @@ function OutlineEditorInner({
                   className="w-full text-3xl sm:text-4xl font-bold tracking-[-0.025em] bg-transparent outline-none placeholder:text-[var(--text-tertiary)]"
                 />
 
-                {/* Clean Metadata Summary Row (matches editor.png / props.png) */}
-                <div className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] flex-wrap">
+                {/* Clean Metadata + Linked Plan Chapter Pills (matches Figma 6:291 & 8:95) */}
+                <div className="flex items-center gap-2 text-[12.5px] text-[var(--text-secondary)] flex-wrap">
+                  {linkedItemProgress && (
+                    <span className="px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium text-[11.5px]">
+                      {t('linkedToPlanPrefix')} {linkedItemProgress.itemTitle} (
+                      {formatUnitSliceHuman(itemBookStart, itemBookEnd, linkedItemProgress.planningUnit || 'pages', locale)})
+                    </span>
+                  )}
+                  {(note.backlinks || []).slice(0, 2).map((bl) => (
+                    <button
+                      key={bl.id}
+                      type="button"
+                      onClick={() => handleOpenLinkedNote(bl.id)}
+                      className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] font-medium text-[11.5px]"
+                    >
+                      [[{bl.title}]]
+                    </button>
+                  ))}
                   <button
                     type="button"
                     onClick={() => setActivePopover((v) => (v === 'props' ? null : 'props'))}
-                    className={`h-7 px-2 -ml-2 rounded-md inline-flex items-center gap-1.5 text-[13px] transition-colors ${
+                    className={`h-7 px-2 rounded-md inline-flex items-center gap-1.5 text-[12.5px] transition-colors ${
                       activePopover === 'props'
                         ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
@@ -968,12 +1080,8 @@ function OutlineEditorInner({
                     <span className="text-[10px]">▾</span>
                   </button>
                   <span className="text-[var(--text-tertiary)]">·</span>
-                  <div className="inline-flex items-center gap-1.5">
-                    <Avatar name={note.author_name} size={20} />
-                    <span>{note.author_name}</span>
-                  </div>
-                  <span className="text-xs text-[var(--text-tertiary)]">
-                    {new Date(note.updated_at).toLocaleString()}
+                  <span className="text-xs font-mono text-[var(--text-tertiary)]">
+                    v{note.latest_rev_num || 1}
                   </span>
                 </div>
 
@@ -1305,7 +1413,211 @@ function OutlineEditorInner({
                 </div>
               </div>
             )}
+
+            {/* Mobile Sticky Page Progress Bar (< lg, matches Figma 9:158) */}
+            {linkedItemProgress && !readOnly && (
+              <div className="lg:hidden p-3 border-t border-[var(--border-default)] bg-[var(--bg-surface)] shrink-0">
+                <div className="rounded-[14px] border-[1.5px] border-[var(--accent)] bg-[var(--bg-canvas)] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      {t('stoppedAtPageLabel')}{' '}
+                      <span className="font-mono text-[var(--accent-text)]">
+                        {pageInput} / {Math.round(itemBookEnd)} {unitShort(linkedItemProgress.planningUnit || 'pages', locale)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTimerRunning((v) => !v)}
+                      className="px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] font-mono text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <span>
+                        {String(Math.floor(timerSeconds / 60)).padStart(2, '0')}:{String(timerSeconds % 60).padStart(2, '0')}
+                      </span>
+                      {timerRunning ? <Pause size={11} /> : <Play size={11} />}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => adjustPageTo(pageInput - 5)}
+                      className="h-8 px-2.5 rounded-full bg-[var(--bg-subtle)] text-xs font-mono font-medium text-[var(--text-primary)]"
+                    >
+                      −5
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustPageTo(linkedItemProgress.todayTargetUnit || itemBookEnd)}
+                      className="h-8 px-3 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-xs font-mono font-semibold"
+                    >
+                      {Math.round(linkedItemProgress.todayTargetUnit || itemBookEnd)} ({t('normReachedBadge')})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingPageProgress}
+                      onClick={() => saveQuickPageProgress()}
+                      className="flex-1 h-8 px-3 rounded-[10px] ui-btn-primary text-white text-xs font-semibold"
+                    >
+                      {savingPageProgress ? '…' : t('save')} ✓
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* RIGHT COMPANION DRAWER: APS Focus Pomodoro + Tactile Page Tracker (lg+, matches Figma 6:315 & 8:95) */}
+          {focusDrawerOpen && (
+            <aside className="hidden lg:flex w-[332px] shrink-0 border-l border-[var(--border-default)] bg-[var(--bg-sidebar)] p-5 flex-col gap-4 overflow-y-auto">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-mono font-semibold tracking-[0.04em] text-[var(--accent-text)] uppercase">
+                  {t('focusDrawerHeader')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFocusDrawerOpen(false)}
+                  className="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                >
+                  {t('hideDrawerBtn')}
+                </button>
+              </div>
+
+              {/* 1. Pomodoro Session Card */}
+              <div className="rounded-[14px] bg-[var(--bg-surface)] border border-[var(--border-default)] p-4 flex flex-col items-center gap-3">
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-text)] text-[11px] font-medium">
+                  {t('readingSessionActive')}
+                </span>
+                <div className="text-[36px] font-bold font-mono tracking-tight text-[var(--text-primary)] leading-none py-1">
+                  {String(Math.floor(timerSeconds / 60)).padStart(2, '0')} : {String(timerSeconds % 60).padStart(2, '0')}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTimerRunning((v) => !v)}
+                    className="h-8 px-3.5 rounded-[9px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    {timerRunning ? <Pause size={12} /> : <Play size={12} />}
+                    <span>{timerRunning ? t('timerPauseBtn') : t('timerStartBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTimerSeconds((s) => s + 5 * 60)}
+                    className="h-8 px-3 rounded-[9px] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold hover:opacity-90"
+                  >
+                    {t('plus5MinBtn')}
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. Tactile Page / Unit Tracker Card */}
+              {linkedItemProgress && !readOnly && (
+                <div className="rounded-[14px] bg-[var(--bg-surface)] border border-[var(--border-default)] p-4 space-y-3">
+                  <div className="space-y-0.5">
+                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      {t('whatPageNowTitle')}
+                    </div>
+                    <div className="text-[11.5px] text-[var(--text-secondary)]">
+                      {t('todaySliceHintPrefix')}{' '}
+                      {formatUnitSliceHuman(
+                        pctToBookUnit(linkedItemProgress.currentPercent) + 1,
+                        linkedItemProgress.todayTargetUnit || itemBookEnd,
+                        linkedItemProgress.planningUnit || 'pages',
+                        locale,
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Highlighted Page Input Box */}
+                  <div className="px-3.5 py-2.5 rounded-[11px] border-[1.5px] border-[var(--accent)] bg-[var(--bg-canvas)] flex items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-1.5">
+                      {locale !== 'ko' && (
+                        <span className="text-sm font-semibold text-[var(--accent-text)]">
+                          {unitShort(linkedItemProgress.planningUnit || 'pages', locale)}
+                        </span>
+                      )}
+                      <input
+                        type="number"
+                        min={Math.round(itemBookOffset)}
+                        max={Math.round(itemBookEnd)}
+                        value={pageInput}
+                        onChange={(e) => adjustPageTo(Number(e.target.value))}
+                        className="w-16 bg-transparent font-mono text-[20px] font-bold text-[var(--accent-text)] outline-none"
+                      />
+                      {locale === 'ko' && (
+                        <span className="text-sm font-semibold text-[var(--accent-text)]">
+                          {unitShort(linkedItemProgress.planningUnit || 'pages', locale)}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11.5px] font-mono text-[var(--success)]">
+                      / {Math.round(itemBookEnd)} ({newPct}%)
+                    </span>
+                  </div>
+
+                  {/* Quick Step Pills */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => adjustPageTo(pageInput - 5)}
+                      className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[11.5px] font-mono font-medium text-[var(--text-primary)]"
+                    >
+                      −5
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustPageTo(pageInput + 5)}
+                      className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[11.5px] font-mono font-medium text-[var(--text-primary)]"
+                    >
+                      +5 {unitShort(linkedItemProgress.planningUnit || 'pages', locale)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustPageTo(linkedItemProgress.todayTargetUnit || itemBookEnd)}
+                      className="px-2.5 py-1 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-[11.5px] font-mono font-semibold hover:opacity-90"
+                    >
+                      {Math.round(linkedItemProgress.todayTargetUnit || itemBookEnd)} ({t('normReachedBadge')})
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={savingPageProgress}
+                    onClick={() => saveQuickPageProgress()}
+                    className="w-full h-9 rounded-[10px] ui-btn-primary disabled:opacity-50 text-white text-xs font-semibold"
+                  >
+                    {savingPageProgress ? t('saving') : t('savePageToPlanBtn')}
+                  </button>
+                </div>
+              )}
+
+              {/* 3. Linked Notes & Backlinks Card */}
+              <div className="rounded-[14px] bg-[var(--bg-surface)] border border-[var(--border-default)] p-4 space-y-2">
+                <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                  {t('linkedNotes')} ({(note.backlinks?.length || 0) + (note.links?.length || 0)})
+                </div>
+                {(!note.backlinks || note.backlinks.length === 0) && (!note.links || note.links.length === 0) ? (
+                  <div className="text-xs text-[var(--text-tertiary)]">{t('noLinksYet')}</div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {(note.backlinks || []).map((bl) => (
+                      <button
+                        key={bl.id}
+                        type="button"
+                        onClick={() => handleOpenLinkedNote(bl.id)}
+                        className="w-full text-left text-xs text-[var(--accent-text)] hover:underline truncate block"
+                      >
+                        ↗ {bl.title}
+                      </button>
+                    ))}
+                    {(note.links || []).map((lk, idx) => (
+                      <div key={idx} className="text-xs text-[var(--wikilink)] truncate">
+                        ↗ [[{lk}]]
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </aside>
+          )}
         </div>
       )}
 

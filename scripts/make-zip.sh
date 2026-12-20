@@ -6,11 +6,14 @@ OUT_ZIP="$ROOT_DIR/docs/final-report/ShareItUp_Project.zip"
 rm -f "$OUT_ZIP"
 cd "$ROOT_DIR"
 zip -rq "$OUT_ZIP" \
+  README.md \
   README_KR.md \
+  DEPLOY.md \
+  .env.example \
   go.work \
+  go.work.sum \
   docker-compose.yml \
-  Dockerfile.gateway \
-  Dockerfile.service \
+  deploy \
   scripts/run-local.sh \
   scripts/run-local.bat \
   scripts/make-zip.sh \
@@ -20,5 +23,6 @@ zip -rq "$OUT_ZIP" \
   web/index.html \
   web/tsconfig.json \
   web/vite.config.ts \
-  web/src
+  web/src \
+  web/tests
 ls -lh "$OUT_ZIP"
